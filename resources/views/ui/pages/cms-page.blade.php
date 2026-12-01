@@ -3,6 +3,21 @@
 @section('metaTitle', $page->seoTitle())
 @section('metaDescription', $page->seoDescription(160))
 
+{{-- $coded (App\Services\Mcp\CodedPageSnapshot::parts) is set when the page stands in for a coded page:
+     the coded page's wrapper, preload/CSS links and scripts stay, the body comes from the database. --}}
+@section('preload')
+    {!! $coded['preload'] ?? '' !!}
+@endsection
+@section('css')
+    {!! $coded['css'] ?? '' !!}
+@endsection
+@section('javascriptWork')
+    {!! $coded['javascriptWork'] ?? '' !!}
+@endsection
+@section('footerInsert')
+    {!! $coded['footerInsert'] ?? '' !!}
+@endsection
+
 @section('headExtra')
     @isset($loc)
         {{-- CMS page standing in for a location page: keep its facility and breadcrumb schema. --}}
@@ -19,7 +34,12 @@
 @endphp
 
 @section('content')
-@if($fullBleed)
+@if(isset($coded))
+    {!! $coded['open'] !!}
+        {!! \App\Services\Mcp\ContentRenderer::render($page->content, $page) !!}
+    {!! $coded['close'] !!}
+    {!! $coded['scripts'] !!}
+@elseif($fullBleed)
     {{-- Edge-to-edge like static service pages: no ps-hero, no sk-container, no bl-prose box. --}}
     <div class="sk-home sk-cms-page sk-cms-page--fullbleed">
         {!! \App\Services\Mcp\ContentRenderer::render($page->content, $page) !!}

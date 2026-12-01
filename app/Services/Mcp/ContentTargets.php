@@ -47,7 +47,7 @@ class ContentTargets
                     'model' => $s,
                     'field' => 'html',
                     'owner' => $page->slug,
-                    'path' => '/' . $page->slug,
+                    'path' => \App\Support\CodedPages::path((string) $page->slug),
                     'label' => 'page ' . $page->slug . ', section ' . $s->id . ' (' . $s->name . ')',
                 ];
             }
@@ -82,9 +82,9 @@ class ContentTargets
                 return ['type' => 'blog', 'model' => $blog, 'docs' => [self::blogDoc($blog)]];
             }
         }
-        $slug = trim($path, '/');
+        $slug = \App\Support\CodedPages::normalize($path);
         $page = Page::query()->active()->where('slug', $slug)->first();
-        if ($page) {
+        if ($page && !\App\Support\CodedPages::isStaleCopy($page)) {
             return ['type' => 'page', 'model' => $page, 'docs' => self::forPage($page)];
         }
         $blog = Blog::query()->where('is_deleted', 0)->where('slug', $slug)->first();
@@ -93,7 +93,7 @@ class ContentTargets
         }
 
         throw new McpException(
-            '"' . $slugOrPath . '" is not a DB page or blog post. Coded (Blade) pages can only be changed in the code.',
+            '"' . $slugOrPath . '" is not a DB page or blog post. Coded (Blade) pages can only be edited here once a content or location page is taken over with create_page and the same slug ("/" for the homepage).',
             404
         );
     }

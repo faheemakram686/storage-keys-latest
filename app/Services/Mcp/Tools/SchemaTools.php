@@ -72,7 +72,10 @@ class SchemaTools extends Toolset
             $model = Blog::query()->where('is_deleted', 0)->where('slug', substr($path, 7))->first();
             $kind = $model ? 'blog' : $kind;
         } else {
-            $model = Page::query()->active()->where('slug', trim($path, '/'))->first();
+            $model = Page::query()->active()->where('slug', \App\Support\CodedPages::normalize($path))->first();
+            if ($model && \App\Support\CodedPages::isStaleCopy($model)) {
+                $model = null;
+            }
             $kind = $model ? 'db_page' : $kind;
         }
 

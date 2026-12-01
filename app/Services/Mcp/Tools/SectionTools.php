@@ -14,6 +14,7 @@ use App\Services\Mcp\PageFetcher;
 use App\Services\Mcp\Revisions;
 use App\Services\Mcp\Sections;
 use App\Services\Mcp\Versioning;
+use App\Support\CodedPages;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -28,7 +29,7 @@ class SectionTools extends Toolset
         $expected = ['type' => 'string', 'description' => 'The section\'s updated_at from your last read'];
 
         return [
-            $this->tool('get_page_sections', 'Ordered sections of a DB page: id, type (html|component), name, html or component+attrs, visible, position, updated_at. The page renders its visible sections in order. Coded (Blade) pages have no sections; read them with get_page_outline.', [
+            $this->tool('get_page_sections', 'Ordered sections of a DB page: id, type (html|component), name, html or component+attrs, visible, position, updated_at. The page renders its visible sections in order. A coded page has no sections until create_page with the same slug takes it over ("/" is the homepage).', [
                 'page_slug' => $page,
             ], ['page_slug']),
             $this->tool('add_page_section', 'Add a section to a DB page. type=html needs content (HTML, sanitized; do not add an <h1> when the page already has one); type=component needs component (see list_components) and attrs. position is 1-based; default is the end.', [
@@ -110,10 +111,10 @@ class SectionTools extends Toolset
 
     private function page(array $a): Page
     {
-        $slug = trim((string) $this->str($a, 'page_slug', true), '/');
+        $slug = CodedPages::normalize((string) $this->str($a, 'page_slug', true));
         $page = Page::query()->active()->where('slug', $slug)->first();
-        if (!$page) {
-            throw new McpException('No DB page with slug "' . $slug . '". Coded (Blade) pages have no sections: read them with get_page_outline and change them in the code.', 404);
+        if (!$page || CodedPages::isStaleCopy($page)) {
+            throw new McpException('No editable DB page with slug "' . $slug . '". Coded (Blade) pages have no sections until a content or location page is taken over with create_page and the same slug ("/" for the homepage).', 404);
         }
 
         return $page;
@@ -419,10 +420,10 @@ class SectionTools extends Toolset
     private function outline(array $a): array
     {
         $slug = trim((string) $this->str($a, 'slug', true));
-        $dbSlug = trim(PageFetcher::path($slug), '/');
+        $dbSlug = CodedPages::normalize(PageFetcher::path($slug));
         $page = Page::query()->active()->where('slug', $dbSlug)->first();
 
-        if ($page) {
+        if ($page && !CodedPages::isStaleCopy($page)) {
             $sections = Sections::forPage($page);
             $tree = [];
             if (!$page->shouldHideBanner()) {
@@ -455,7 +456,7 @@ class SectionTools extends Toolset
         return array_merge([
             'kind' => str_starts_with($fetched['path'], '/blogs/') ? 'blog' : 'coded_page',
             'path' => $fetched['path'],
-            'note' => str_starts_with($fetched['path'], '/blogs/') ? null : 'Coded (Blade) page: read-only here, change it in the code.',
+            'note' => str_starts_with($fetched['path'], '/blogs/') ? null : 'Coded (Blade) page. If it is a content or location page, create_page with the same slug makes it editable.',
             'words' => Html::wordCount($fetched['main']),
         ], $this->summarizeTree($tree));
     }

@@ -24,7 +24,22 @@ class Components
                     'submit_label' => ['type' => 'string', 'description' => 'Button text.', 'var' => 'submitLabel'],
                     'default_storage' => ['type' => 'string', 'description' => 'Preselected storage type, e.g. "Personal Storage".', 'var' => 'defaultStorage'],
                     'source' => ['type' => 'string', 'description' => 'Lead source label saved with the inquiry.', 'var' => 'source'],
+                    'storage_options' => ['type' => 'options', 'description' => 'Storage type choices, separated by |. Use "value=Label" when the label differs. Empty: the standard list.', 'var' => 'storageOptions'],
+                    'storing_options' => ['type' => 'options', 'description' => '"What are you storing?" choices (business and warehouse variants), separated by |.', 'var' => 'storingOptions'],
+                    'note' => ['type' => 'html', 'description' => 'Small line under the button; links allowed.', 'var' => 'noteHtml'],
+                    'compact' => ['type' => 'string', 'enum' => ['0', '1'], 'description' => '1: fields in two columns.', 'var' => 'compact'],
+                    'show_storage_select' => ['type' => 'string', 'enum' => ['0', '1'], 'description' => '0: no storage type field (default_storage is sent).', 'var' => 'showStorageSelect'],
+                    'show_items_field' => ['type' => 'string', 'enum' => ['0', '1'], 'description' => 'Hidden items field used by the page\'s item picker.', 'var' => 'showItemsField'],
+                    'form_class' => ['type' => 'string', 'description' => 'CSS class of the form (design).', 'var' => 'formClass'],
+                    'field_class' => ['type' => 'string', 'description' => 'CSS class of a field (design).', 'var' => 'fieldClass'],
+                    'row_class' => ['type' => 'string', 'description' => 'CSS class of a field row (design).', 'var' => 'rowClass'],
+                    'submit_class' => ['type' => 'string', 'description' => 'CSS classes of the button (design).', 'var' => 'submitClass'],
                 ],
+            ],
+            'shop_products' => [
+                'description' => 'The homepage packing-supplies product cards (from the shop).',
+                'view' => 'ui.partials.home-products',
+                'attrs' => [],
             ],
             'faq_list' => [
                 'description' => 'The published FAQs of this page (create_faq with this page in page_slugs) as an accordion. With it on the page, FAQ changes also update the FAQPage schema of the page.',
@@ -60,6 +75,18 @@ class Components
         ];
     }
 
+    /** "Moving=Moving / Temporary|Car Storage" → [value => label] */
+    private static function options(string $text): array
+    {
+        $out = [];
+        foreach (array_filter(array_map('trim', explode('|', $text)), 'strlen') as $item) {
+            [$value, $label] = array_pad(explode('=', $item, 2), 2, null);
+            $out[trim($value)] = trim($label ?? $value);
+        }
+
+        return $out;
+    }
+
     public static function get(string $name): array
     {
         $defs = self::definitions();
@@ -84,7 +111,9 @@ class Components
             if (!is_scalar($value)) {
                 throw new McpException('Attribute ' . $key . ' must be text.', 422);
             }
-            $value = trim(strip_tags((string) $value));
+            $value = ($def['attrs'][$key]['type'] ?? '') === 'html'
+                ? trim(HtmlSanitizer::clean((string) $value)['html'])
+                : trim(strip_tags((string) $value));
             $enum = $def['attrs'][$key]['enum'] ?? null;
             if ($enum && !in_array($value, $enum, true)) {
                 throw new McpException('Attribute ' . $key . ' must be one of: ' . implode(', ', $enum) . '.', 422);
@@ -113,9 +142,17 @@ class Components
         }
         $vars = [];
         foreach ($attrs as $key => $value) {
-            if (isset($defs[$name]['attrs'][$key])) {
-                $vars[$defs[$name]['attrs'][$key]['var']] = $value;
+            $spec = $defs[$name]['attrs'][$key] ?? null;
+            if ($spec === null) {
+                continue;
             }
+            if ($spec['type'] === 'options') {
+                $value = self::options((string) $value);
+                if (!$value) {
+                    continue;
+                }
+            }
+            $vars[$spec['var']] = $value;
         }
 
         try {

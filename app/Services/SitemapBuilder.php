@@ -81,6 +81,7 @@ class SitemapBuilder
         $taken = array_fill_keys(array_map(static function ($path) {
             return trim($path, '/');
         }, $this->staticPaths()), true);
+        $taken[\App\Support\CodedPages::HOME] = true; // served at "/"
 
         foreach ($this->cmsPages() as $page) {
             $slug = trim((string) $page->slug, '/');

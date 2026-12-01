@@ -7,7 +7,7 @@ namespace App\Services\Mcp;
  * (<section>, <style>, classes, data-* attributes, SVG, JSON-LD).
  *
  * Removed: <script> except type="application/ld+json", event handler attributes (on*),
- * <form> and form controls, <object>/<embed>/<applet>/<base>/<meta>/<link>/<frame>,
+ * <form> and form controls (except <button type="button"> and <input type="range">), <object>/<embed>/<applet>/<base>/<meta>/<link>/<frame>,
  * iframes not from Google Maps, YouTube or Vimeo, javascript:/vbscript: URLs, data: URLs
  * outside <img>, and CSS expressions.
  *
@@ -58,7 +58,7 @@ class HtmlSanitizer
                     continue;
                 }
             }
-            if (in_array($tag, self::DROP_TAGS, true)) {
+            if (in_array($tag, self::DROP_TAGS, true) && !self::inertControl($el, $tag)) {
                 $removed[] = '<' . $tag . '> element';
                 $el->parentNode->removeChild($el);
                 continue;
@@ -98,6 +98,17 @@ class HtmlSanitizer
         }
 
         return ['html' => $out, 'removed' => array_values(array_unique($removed))];
+    }
+
+    /** <button type="button"> and <input type="range"> drive the pages' sliders and tabs; they submit nothing. */
+    private static function inertControl(\DOMElement $el, string $tag): bool
+    {
+        $type = strtolower(trim($el->getAttribute('type')));
+        if ($el->hasAttribute('form') || $el->hasAttribute('formaction')) {
+            return false;
+        }
+
+        return ($tag === 'button' && $type === 'button') || ($tag === 'input' && $type === 'range');
     }
 
     private static function badUrl(string $value, string $tag): bool

@@ -32,6 +32,9 @@
     $idPrefix = 'inq-' . preg_replace('/[^a-z0-9]+/i', '-', (string) $source);
 @endphp
 
+@if(\App\Services\Mcp\CodedPageSnapshot::exporting())
+{!! \App\Services\Mcp\Components::marker('quote_form', \App\Services\Mcp\CodedPageSnapshot::quoteAttrs(get_defined_vars())) !!}
+@else
 <form class="{{ $formClass }}" action="{{ route('inquiry.store') }}" method="POST">
     @csrf
     <input type="hidden" name="source" value="{{ $source }}">
@@ -242,3 +245,4 @@
         <p class="sk-quote-note">{!! $noteHtml !!}</p>
     @endif
 </form>
+@endif

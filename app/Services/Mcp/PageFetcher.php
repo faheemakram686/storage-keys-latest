@@ -51,7 +51,9 @@ class PageFetcher
             $pathOrUrl = (string) (parse_url($pathOrUrl, PHP_URL_PATH) ?: '/');
         }
 
-        return '/' . ltrim($pathOrUrl, '/');
+        $path = '/' . ltrim($pathOrUrl, '/');
+
+        return $path === '/' . \App\Support\CodedPages::HOME ? '/' : $path;
     }
 
     /** The page body between the layout's header and footer. */

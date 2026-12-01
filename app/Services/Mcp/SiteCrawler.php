@@ -2,9 +2,8 @@
 
 namespace App\Services\Mcp;
 
-use App\Models\Page;
 use App\Services\SitemapBuilder;
-use App\Support\LocationPages;
+use App\Support\CodedPages;
 use Illuminate\Support\Facades\Cache;
 
 /**
@@ -24,10 +23,11 @@ class SiteCrawler
 
         foreach ($sitemap->staticPaths() as $path) {
             $slug = trim($path, '/');
-            $kind = LocationPages::isCmsEditable($slug) && Page::query()->published()->where('slug', $slug)->exists() ? 'db_page' : 'coded_page';
+            $kind = CodedPages::livePage(CodedPages::normalize($path)) ? 'db_page' : 'coded_page';
             $items[] = ['path' => $path, 'kind' => $kind];
             $seen[$slug] = true;
         }
+        $seen[CodedPages::HOME] = true; // listed as "/"
         foreach ($sitemap->cmsPages() as $page) {
             $slug = trim((string) $page->slug, '/');
             if ($slug !== '' && !isset($seen[$slug])) {

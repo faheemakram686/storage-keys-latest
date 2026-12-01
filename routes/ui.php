@@ -24,7 +24,8 @@ require __DIR__.'/auth.php';
 
 Route::post('/webhooks/ngenius', [NgeniusWebhookController::class, 'handle'])->name('ngenius.webhook');
 
-Route::middleware(['set.guard'])->group(function () {
+// CmsTakeover shows a published CMS page in place of a coded content page (App\Support\CodedPages).
+Route::middleware(['set.guard', \App\Http\Middleware\CmsTakeover::class])->group(function () {
     // Your protected routes here...
 
 // Frontend Routes

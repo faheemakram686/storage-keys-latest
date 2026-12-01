@@ -20,10 +20,12 @@ class Page extends Model
         'is_deleted',
         'hide_banner',
         'schema_json',
+        'replaces_coded',
     ];
 
     protected $casts = [
         'hide_banner' => 'boolean',
+        'replaces_coded' => 'boolean',
     ];
 
     public function scopeActive($query)

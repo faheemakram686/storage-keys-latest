@@ -23,6 +23,11 @@ class CmsPageController extends Controller
             abort(404);
         }
 
+        // The homepage takeover page has no address of its own.
+        if ($slug === \App\Support\CodedPages::HOME) {
+            return redirect('/', 301);
+        }
+
         return view('ui.pages.cms-page', [
             'page' => $page,
         ]);

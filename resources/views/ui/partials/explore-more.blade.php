@@ -87,7 +87,9 @@
     [$relatedServices, $relatedGuides] = $map[$mapKey] ?? [[], []];
 @endphp
 
-@if($showIndustries || $relatedServices || $relatedGuides)
+@if(\App\Services\Mcp\CodedPageSnapshot::exporting())
+{!! \App\Services\Mcp\Components::marker('explore_more', ['page' => $page]) !!}
+@elseif($showIndustries || $relatedServices || $relatedGuides)
 <!-- ============ EXPLORE MORE ============ -->
 <section class="sk-section sk-related">
     <div class="sk-container">
