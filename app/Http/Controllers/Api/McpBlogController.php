@@ -30,7 +30,8 @@ class McpBlogController extends Controller
             ->where('is_deleted', 0)
             ->orderBy('id', 'DESC')
             ->limit($limit)
-            ->get(['id', 'title', 'slug', 'image', 'status', 'created_at', 'updated_at']);
+            // All columns: a shorter list made saved meta and schema read back as null.
+            ->get();
 
         $items = $blogs->map(function (Blog $blog) {
             return $this->formatBlog($blog, false);
@@ -111,6 +112,9 @@ class McpBlogController extends Controller
         $blog->status = $status;
         $blog->is_deleted = 0;
         $this->applySeoFields($blog, $request);
+        if ($refused = $this->applySchema($blog, $input)) {
+            return $refused;
+        }
         $blog->save();
 
         return response()->json($this->withImageError([
@@ -184,6 +188,9 @@ class McpBlogController extends Controller
         }
 
         $this->applySeoFields($blog, $request);
+        if ($refused = $this->applySchema($blog, $input)) {
+            return $refused;
+        }
         $blog->save();
 
         return response()->json($this->withImageError([
@@ -254,7 +261,7 @@ class McpBlogController extends Controller
             })
             ->orderBy('id', 'DESC')
             ->limit($limit)
-            ->get(['id', 'title', 'slug', 'image', 'status', 'created_at', 'updated_at']);
+            ->get();
 
         $items = $blogs->map(function (Blog $blog) {
             return $this->formatBlog($blog, false);
@@ -1000,6 +1007,32 @@ class McpBlogController extends Controller
             ], 422);
         }
 
+        if ($refused = $this->applySchema($blog, $input)) {
+            return $refused;
+        }
+
+        $blog->save();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Schema updated',
+            'id' => $blog->id,
+            'slug' => $blog->slug,
+            'schema_json' => $blog->schema_json,
+            'schema' => $blog->fresh()->schemaArray(),
+        ]);
+    }
+
+    /**
+     * Put schema / schema_json / json_ld from the input on the blog (not saved).
+     * Nothing given: unchanged. Returns the error response when the schema cannot be used.
+     */
+    private function applySchema(Blog $blog, array $input): ?\Illuminate\Http\JsonResponse
+    {
+        if (!array_key_exists('schema', $input) && !array_key_exists('schema_json', $input) && !array_key_exists('json_ld', $input)) {
+            return null;
+        }
+
         if (array_key_exists('json_ld', $input) && !array_key_exists('schema', $input)) {
             $input['schema'] = $input['json_ld'];
         }
@@ -1053,15 +1086,6 @@ class McpBlogController extends Controller
             return response()->json(['success' => false, 'message' => 'Schema refused.', 'problems' => $problems], 422);
         }
 
-        $blog->save();
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Schema updated',
-            'id' => $blog->id,
-            'slug' => $blog->slug,
-            'schema_json' => $blog->schema_json,
-            'schema' => $blog->fresh()->schemaArray(),
-        ]);
+        return null;
     }
 }

@@ -113,6 +113,13 @@ return [
         'token' => env('MCP_BLOG_TOKEN'),
     ],
 
+    // Read-only Google data for the MCP analytics tools. credentials = path of the service account JSON key.
+    'google_analytics' => [
+        'credentials' => env('GOOGLE_APPLICATION_CREDENTIALS'),
+        'ga4_property_id' => env('GA4_PROPERTY_ID'),
+        'gsc_site_url' => env('GSC_SITE_URL'),
+    ],
+
     'google_sheets' => [
         'webhook_url' => env('GOOGLE_SHEETS_WEBHOOK_URL'),
     ],

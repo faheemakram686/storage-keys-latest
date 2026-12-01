@@ -59,7 +59,7 @@ class CodedPageSnapshot
                 $attrs[$attr] = $default ? '0' : '1';
             }
         }
-        $standard = ['Personal Storage', 'Business Storage', 'Warehouse Storage', 'Climate Controlled Storage', 'Moving', 'Luggage Storage', 'Car Storage'];
+        $standard = \App\Services\InquiryService::STORAGE_TYPES;
         if (!empty($vars['storageOptions']) && $vars['storageOptions'] !== array_combine($standard, $standard)) {
             $attrs['storage_options'] = self::optionsText($vars['storageOptions']);
         }

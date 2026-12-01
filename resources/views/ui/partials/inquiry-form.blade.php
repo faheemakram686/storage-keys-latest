@@ -10,15 +10,7 @@
     $source = $source ?? 'website';
     $defaultStorage = $defaultStorage ?? old('storage_type');
     $showStorageSelect = $showStorageSelect ?? true;
-    $storageOptions = $storageOptions ?? [
-        'Personal Storage' => 'Personal Storage',
-        'Business Storage' => 'Business Storage',
-        'Warehouse Storage' => 'Warehouse Storage',
-        'Climate Controlled Storage' => 'Climate Controlled Storage',
-        'Moving' => 'Moving',
-        'Luggage Storage' => 'Luggage Storage',
-        'Car Storage' => 'Car Storage',
-    ];
+    $storageOptions = $storageOptions ?? array_combine(\App\Services\InquiryService::STORAGE_TYPES, \App\Services\InquiryService::STORAGE_TYPES);
     $showCompany = in_array($variant, ['business', 'warehouse'], true);
     $showSize = $variant === 'hero';
     $showStoring = in_array($variant, ['business', 'warehouse'], true);

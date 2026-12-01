@@ -99,7 +99,7 @@ class McpStreamController extends Controller
                             'name' => 'storagekeys-blog',
                             'version' => '2.0.0',
                         ],
-                        'instructions' => 'StorageKeys site MCP v2.0. Pages are coded (Blade) until the CMS takes them over. Content pages (' . $this->codedList() . '; slug "/" or "home" is the homepage): create_page with only the slug copies the live page into draft sections; edit them, then publish with update_page status=1. Location pages (' . $this->cmsEditableList() . '): create_page with the slug, a title and your content as a draft, then publish. Until published the coded page stays live. Shop, cart, checkout, booking and the blog list stay coded. DB pages (list_pages) are edited by section: get_page_sections, then update_page_section with expected_updated_at. Blog posts: create_blog/update_blog. Rules: read before you write (pass back updated_at as expected_updated_at); new content is a draft, publish only when the owner asks; sitewide and bulk tools preview until dry_run=false; deletes go to the trash (list_trash, restore_item; purge_item needs confirm=true); every change is in activity_log. HTML is sanitized, a page has one H1, use only known {{placeholders}} (get_settings). Never invent addresses, prices or reviews, and never add Review/AggregateRating schema for StorageKeys. Analytics tools return 503 until Google credentials are set.',
+                        'instructions' => 'StorageKeys site MCP v2.0. Pages are coded (Blade) until the CMS takes them over. Content pages (' . $this->codedList() . '; slug "/" or "home" is the homepage): create_page with only the slug copies the live page into draft sections; edit them, then publish with update_page status=1. Location pages (' . $this->cmsEditableList() . '): create_page with the slug, a title and your content as a draft, then publish. Until published the coded page stays live. Shop, cart, checkout, booking and the blog list stay coded. DB pages (list_pages) are edited by section: get_page_sections, then update_page_section with expected_updated_at. Blog posts: create_blog/update_blog. Rules: read before you write (pass back updated_at as expected_updated_at); new content is a draft, publish only when the owner asks; sitewide and bulk tools preview until dry_run=false; deletes go to the trash (list_trash, restore_item; purge_item needs confirm=true); every change is in activity_log. HTML is sanitized, a page has one H1, use only known {{placeholders}} (get_settings). Never invent addresses, prices or reviews, and never add Review/AggregateRating schema for StorageKeys. Analytics tools (GA4, Search Console) return 503 until the Google credentials are set on the server.',
                     ]);
 
                 case 'notifications/initialized':
@@ -186,7 +186,7 @@ class McpStreamController extends Controller
                         'image_url' => ['type' => 'string', 'format' => 'uri', 'description' => 'External image URL, or local /storage/uploads/blog-images/... URL from upload_media'],
                         'image' => ['type' => 'string', 'description' => 'Filename returned by upload_media (preferred after upload_media)'],
                         'slug' => ['type' => 'string'],
-                    ],
+                    ] + $this->blogSeoProperties(),
                     'required' => ['title', 'description'],
                 ],
             ],
@@ -215,7 +215,7 @@ class McpStreamController extends Controller
                         'image_url' => ['type' => 'string', 'format' => 'uri'],
                         'image' => ['type' => 'string', 'description' => 'Filename from upload_media'],
                         'new_slug' => ['type' => 'string', 'description' => 'Optional new slug'],
-                    ],
+                    ] + $this->blogSeoProperties(),
                 ],
             ],
             [
@@ -561,31 +561,36 @@ class McpStreamController extends Controller
             ],
             [
                 'name' => 'get_analytics_summary',
-                'description' => 'GA4 summary (503 until Google credentials configured).',
+                'description' => 'Google Analytics 4 totals (users, sessions, views, engagement) for a period, with the period before it.',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
-                        'period' => ['type' => 'string'],
+                        'period' => ['type' => 'string', 'description' => 'Days back, e.g. 7d, 28d (default), 90d'],
                     ],
                 ],
             ],
             [
                 'name' => 'get_top_pages',
-                'description' => 'Top pages from GA4 (503 until configured).',
+                'description' => 'Most viewed pages from Google Analytics 4.',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
-                        'limit' => ['type' => 'integer'],
+                        'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100],
+                        'period' => ['type' => 'string', 'description' => 'Days back, default 28d'],
                     ],
                 ],
             ],
             [
                 'name' => 'get_search_queries',
-                'description' => 'GSC search queries (503 until configured).',
+                'description' => 'Google Search Console clicks, impressions, CTR and average position. For cannibalisation use group_by=query_page (every query with each page that ranks for it).',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
-                        'limit' => ['type' => 'integer'],
+                        'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 500],
+                        'period' => ['type' => 'string', 'description' => 'Days back, default 28d'],
+                        'group_by' => ['type' => 'string', 'enum' => ['query', 'page', 'query_page'], 'description' => 'Default query'],
+                        'query' => ['type' => 'string', 'description' => 'Only queries containing this text'],
+                        'page' => ['type' => 'string', 'description' => 'Only pages whose URL contains this text, e.g. /furniture-storage'],
                     ],
                 ],
             ],
@@ -635,6 +640,7 @@ class McpStreamController extends Controller
                 if (!empty($arguments['new_slug'])) {
                     $payload['slug'] = $arguments['new_slug'];
                 }
+                $payload += $this->blogSeoArguments($arguments);
 
                 return $this->fromResponse($blogs->update($this->jsonRequest('PATCH', '/api/mcp/blogs/' . $key, $payload), $key));
 
@@ -880,12 +886,17 @@ class McpStreamController extends Controller
             case 'get_top_pages':
                 return $this->fromResponse(app(McpAnalyticsController::class)->topPages($this->jsonRequest('GET', '/api/mcp/analytics/top-pages', [
                     'limit' => $arguments['limit'] ?? 10,
+                    'period' => $arguments['period'] ?? '28d',
                 ])));
 
             case 'get_search_queries':
-                return $this->fromResponse(app(McpAnalyticsController::class)->searchQueries($this->jsonRequest('GET', '/api/mcp/analytics/search-queries', [
+                return $this->fromResponse(app(McpAnalyticsController::class)->searchQueries($this->jsonRequest('GET', '/api/mcp/analytics/search-queries', array_filter([
                     'limit' => $arguments['limit'] ?? 25,
-                ])));
+                    'period' => $arguments['period'] ?? '28d',
+                    'group_by' => $arguments['group_by'] ?? null,
+                    'query' => $arguments['query'] ?? null,
+                    'page' => $arguments['page'] ?? null,
+                ]))));
 
             default:
                 return $this->callRegistryTool($name, $arguments);
@@ -956,7 +967,30 @@ class McpStreamController extends Controller
             $payload['slug'] = $arguments['slug'];
         }
 
-        return $payload;
+        return $payload + $this->blogSeoArguments($arguments);
+    }
+
+    /**
+     * The meta and schema fields of create_blog / update_blog that were sent.
+     *
+     * @param  array<string, mixed>  $arguments
+     * @return array<string, mixed>
+     */
+    private function blogSeoArguments(array $arguments): array
+    {
+        return array_intersect_key($arguments, array_flip(['meta_title', 'meta_description', 'canonical_url', 'robots', 'schema', 'schema_json']));
+    }
+
+    /** @return array<string, mixed> */
+    private function blogSeoProperties(): array
+    {
+        return [
+            'meta_title' => ['type' => 'string', 'description' => 'Empty string clears'],
+            'meta_description' => ['type' => 'string', 'description' => 'Empty string clears'],
+            'canonical_url' => ['type' => 'string'],
+            'robots' => ['type' => 'string', 'description' => 'e.g. index,follow or noindex'],
+            'schema' => ['description' => 'JSON-LD object/array, or null to clear'],
+        ];
     }
 
     /**
