@@ -28,3 +28,7 @@ Homestead.json
 .env
 .mcp.json
 mcp-blog-server/.env
+
+# Local scratch files and outdated reports
+/temp_check.php
+/docs/StorageKeys-App-Backend-Status.pdf
