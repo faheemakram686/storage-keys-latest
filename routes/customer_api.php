@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Cutomer_api\AuthController;
+use App\Http\Controllers\Cutomer_api\BookingController;
 use App\Http\Controllers\Cutomer_api\CustomerAppController;
 use App\Http\Controllers\Cutomer_api\SocialLoginController;
 
@@ -80,6 +81,25 @@ Route::middleware(['auth:sanctum', 'token.type:customer'])->group(function () {
     Route::post('/estimate-required-documents',[EstimateController::class, 'getEstimateRequiredDocumentsApi']);
     Route::post('/upload-estimate-documents',[EstimateController::class, 'uploadEstimateDocumentsApi']);
     Route::post('/reset-password',[CustomerHomeController::class, 'resetPassword'])->middleware('auth:sanctum');
+
+    //booking a unit or locker in the app
+    Route::prefix('booking')->middleware('throttle:60,1,customer-booking')->group(function () {
+        Route::get('/config', [BookingController::class, 'config']);
+        Route::get('/warehouses', [BookingController::class, 'warehouses']);
+        Route::get('/warehouses/{id}/floors', [BookingController::class, 'floors'])->whereNumber('id');
+        Route::get('/warehouses/{id}/units', [BookingController::class, 'units'])->whereNumber('id');
+        Route::post('/quote', [BookingController::class, 'quote']);
+        Route::get('/', [BookingController::class, 'index']);
+        Route::post('/', [BookingController::class, 'store'])->middleware('throttle:10,1,customer-booking-create');
+        Route::get('/{id}', [BookingController::class, 'show'])->whereNumber('id');
+        Route::delete('/{id}', [BookingController::class, 'destroy'])->whereNumber('id');
+        Route::post('/{id}/documents', [BookingController::class, 'uploadDocument'])->whereNumber('id');
+        Route::delete('/{id}/documents/{type}', [BookingController::class, 'deleteDocument'])->whereNumber('id');
+        Route::get('/{id}/agreement', [BookingController::class, 'agreement'])->whereNumber('id');
+        Route::post('/{id}/sign', [BookingController::class, 'sign'])->whereNumber('id');
+        Route::post('/{id}/pay', [BookingController::class, 'pay'])->whereNumber('id')->middleware('throttle:10,1,customer-booking-pay');
+        Route::post('/{id}/verify-payment', [BookingController::class, 'verifyPayment'])->whereNumber('id');
+    });
 
     //account deletion (mobile app)
     Route::get('/delete-account-reasons',[AuthController::class, 'deleteAccountReasons']);

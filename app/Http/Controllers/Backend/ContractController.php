@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Backend;
 
 use App\Http\Controllers\Controller;
+use App\Models\Contract;
 use App\Models\User;
 use App\Repo\AppSettingsClass;
 use App\Repo\ContactClass;
@@ -346,6 +347,23 @@ class ContractController extends Controller
         $data['contract']=$this->contract->getContract($request);
         $data['users']=$this->user->getUser();
         return view('backend.contract.notes')->with(compact('data'));
+    }
+
+    /**
+     * Contract template body with the contract's {{variables}} filled in.
+     * Works on an unsaved contract too (relations set in memory), which the
+     * app booking uses to show the agreement before the contract exists.
+     */
+    public function renderTemplateHtml(Contract $contract): string
+    {
+        if (!$contract->contractTemplate) {
+            return '';
+        }
+
+        $list = collect([$contract]);
+        $this->applyContractTemplateVariables($list);
+
+        return (string) $contract->contractTemplate->temp_body;
     }
 
     protected function applyContractTemplateVariables($contract): void

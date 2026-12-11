@@ -2,6 +2,7 @@
 
 namespace App\Console;
 
+use App\Console\Commands\Backend\ExpireBookingHolds;
 use App\Console\Commands\Backend\PaymentReminder;
 use App\Console\Commands\Backend\GenerateRecurringInvoices;
 use App\Console\Commands\Backend\RecalculateStorageUnitStatus;
@@ -31,6 +32,7 @@ class Kernel extends ConsoleKernel
         RecalculateStorageUnitStatus::class,
         ReconcileNgeniusPayments::class,
         FlushTransactionalDataCommand::class,
+        ExpireBookingHolds::class,
     ];
 
     /**
@@ -48,6 +50,11 @@ class Kernel extends ConsoleKernel
 
         // Confirm N-Genius payments even if the customer never clicks "Return to basket".
         $schedule->command('ngenius:reconcile-payments')
+            ->everyMinute()
+            ->withoutOverlapping();
+
+        // Release units held by app bookings that were not paid in time.
+        $schedule->command('booking:expire-holds')
             ->everyMinute()
             ->withoutOverlapping();
 

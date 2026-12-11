@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "StorageKeys Customer App API",
-    "description": "Customer mobile app API. Run 'Sign in' first: it stores the token for every other request. See StorageKeys-Customer-App-API-Guide.pdf.",
+    "description": "Customer mobile app API (v1.1, with in-app booking). Run 'Sign in' first: it stores the token for every other request. See StorageKeys-Customer-App-API-Guide.pdf.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -28,6 +28,22 @@
     {
       "key": "estimate_id",
       "value": "1"
+    },
+    {
+      "key": "warehouse_id",
+      "value": "1"
+    },
+    {
+      "key": "floor",
+      "value": "1"
+    },
+    {
+      "key": "booking_id",
+      "value": "1"
+    },
+    {
+      "key": "order_reference",
+      "value": ""
     }
   ],
   "item": [
@@ -1915,6 +1931,656 @@
                   "language": "json"
                 }
               }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "11. In-app booking (signed in)",
+      "item": [
+        {
+          "name": "Booking config",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/customer-api/booking/config",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customer-api",
+                "booking",
+                "config"
+              ]
+            },
+            "description": "Prices, VAT, extras, billing frequencies, documents, payment methods, terms.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Warehouses",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/customer-api/booking/warehouses",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customer-api",
+                "booking",
+                "warehouses"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Floors",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/customer-api/booking/warehouses/{{warehouse_id}}/floors?type=unit",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customer-api",
+                "booking",
+                "warehouses",
+                "{{warehouse_id}}",
+                "floors"
+              ],
+              "query": [
+                {
+                  "key": "type",
+                  "value": "unit"
+                }
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Units on a floor",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/customer-api/booking/warehouses/{{warehouse_id}}/units?floor={{floor}}&type=unit",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customer-api",
+                "booking",
+                "warehouses",
+                "{{warehouse_id}}",
+                "units"
+              ],
+              "query": [
+                {
+                  "key": "floor",
+                  "value": "{{floor}}"
+                },
+                {
+                  "key": "type",
+                  "value": "unit"
+                }
+              ]
+            },
+            "description": "type = unit or locker. Unavailable units come back with available: false.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Quote",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/customer-api/booking/quote",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customer-api",
+                "booking",
+                "quote"
+              ]
+            },
+            "description": "Creates nothing. extras = keys from config.extras.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"warehouse_id\": \"{{warehouse_id}}\",\n  \"type\": \"unit\",\n  \"unit_ids\": [\n    101,\n    103\n  ],\n  \"billing_months\": 6,\n  \"extras\": [\n    \"1\"\n  ],\n  \"start_date\": \"2026-12-20\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create booking (hold units)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/customer-api/booking",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customer-api",
+                "booking"
+              ]
+            },
+            "description": "201 with booking_id. 409 UNIT_UNAVAILABLE if a unit was taken. Saves booking_id. Holds real units: cancel test bookings.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"warehouse_id\": \"{{warehouse_id}}\",\n  \"type\": \"unit\",\n  \"space_needed_sqft\": 60,\n  \"unit_ids\": [\n    101,\n    103\n  ],\n  \"start_date\": \"2026-12-20\",\n  \"billing_months\": 6,\n  \"extras\": [\n    \"1\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.booking_id) { pm.collectionVariables.set('booking_id', body.booking_id); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Upload document",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/customer-api/booking/{{booking_id}}/documents",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customer-api",
+                "booking",
+                "{{booking_id}}",
+                "documents"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "type",
+                  "value": "emirates_id",
+                  "type": "text"
+                },
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            },
+            "description": "type = emirates_id, passport or trade_licence. file = PDF, JPG or PNG up to 5 MB."
+          }
+        },
+        {
+          "name": "Delete document",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/customer-api/booking/{{booking_id}}/documents/passport",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customer-api",
+                "booking",
+                "{{booking_id}}",
+                "documents",
+                "passport"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Agreement",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/customer-api/booking/{{booking_id}}/agreement",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customer-api",
+                "booking",
+                "{{booking_id}}",
+                "agreement"
+              ]
+            },
+            "description": "Send terms_version from here when signing.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Sign",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/customer-api/booking/{{booking_id}}/sign",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customer-api",
+                "booking",
+                "{{booking_id}}",
+                "sign"
+              ]
+            },
+            "description": "Creates the contract and invoice. Do not sign test bookings on the live site.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"signature\": \"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==\",\n  \"terms_accepted\": true,\n  \"open_ended_accepted\": true,\n  \"terms_version\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Pay (start)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/customer-api/booking/{{booking_id}}/pay",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customer-api",
+                "booking",
+                "{{booking_id}}",
+                "pay"
+              ]
+            },
+            "description": "Open payment_url in a WebView, then call Verify payment. Saves order_reference.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"method\": \"card\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.order_reference) { pm.collectionVariables.set('order_reference', body.order_reference); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Verify payment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/customer-api/booking/{{booking_id}}/verify-payment",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customer-api",
+                "booking",
+                "{{booking_id}}",
+                "verify-payment"
+              ]
+            },
+            "description": "Always HTTP 200: check paid.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_reference\": \"{{order_reference}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Booking status (resume)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/customer-api/booking/{{booking_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customer-api",
+                "booking",
+                "{{booking_id}}"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "My bookings",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/customer-api/booking?status=",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customer-api",
+                "booking"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": ""
+                }
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Cancel booking",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/customer-api/booking/{{booking_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customer-api",
+                "booking",
+                "{{booking_id}}"
+              ]
+            },
+            "description": "Releases the units. 409 BOOKING_ACTIVE once paid.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
             }
           }
         }
