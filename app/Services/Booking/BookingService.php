@@ -1227,11 +1227,13 @@ class BookingService
             ->with('warehouse')
             ->orderByDesc('id')
             ->limit(100);
-        if ($status) {
+        if ($status === 'open') {
+            $query->whereIn('status', Booking::HOLDING_STATUSES);
+        } elseif ($status) {
             $query->where('status', $status);
         }
 
-        return $query->get()->map(function ($booking) {
+        $items = $query->get()->map(function ($booking) {
             $booking = $this->refresh($booking);
 
             return [
@@ -1249,7 +1251,16 @@ class BookingService
                 'invoice_id' => $booking->invoice_id ? (int) $booking->invoice_id : null,
                 'created_at' => $this->iso($booking->created_at),
             ];
-        })->values()->all();
+        });
+
+        // A hold can expire (or a payment land) while refreshing: keep the filter true.
+        if ($status === 'open') {
+            $items = $items->filter(fn ($b) => in_array($b['status'], Booking::HOLDING_STATUSES, true));
+        } elseif ($status) {
+            $items = $items->filter(fn ($b) => $b['status'] === $status);
+        }
+
+        return $items->values()->all();
     }
 
     // ------------------------------------------------------------------

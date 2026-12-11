@@ -542,6 +542,11 @@ class BookingApiTest extends BaseTestCase
 
         $list = $this->asCustomer($contact)->getJson('/customer-api/booking')->assertOk()->json('data');
         $this->assertSame('active', collect($list)->firstWhere('booking_id', $id)['status']);
+
+        // "open" lists only unfinished bookings.
+        $open = $this->asCustomer($contact)->postJson('/customer-api/booking', $this->lockerPayload())->assertCreated()->json('booking_id');
+        $ids = collect($this->asCustomer($contact)->getJson('/customer-api/booking?status=open')->assertOk()->json('data'))->pluck('booking_id')->all();
+        $this->assertSame([$open], $ids);
     }
 
     /** @test */

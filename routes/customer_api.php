@@ -75,6 +75,7 @@ Route::middleware(['auth:sanctum', 'token.type:customer'])->group(function () {
     Route::get('/invoice-pdf/{id}',[CustomerAppController::class, 'invoicePdf'])->whereNumber('id');
     Route::post('/pending-invoices',[CustomerAppController::class, 'pendingInvoices']);
     Route::post('/move-requests',[CustomerAppController::class, 'moveRequests']);
+    Route::post('/move-request/cancel',[CustomerAppController::class, 'cancelMoveRequest']);
 
     //estimate document upload (mobile app)
     Route::post('/estimate-list',[EstimateController::class, 'getCustomerEstimatesApi']);

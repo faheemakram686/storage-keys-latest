@@ -75,6 +75,9 @@ class SocialLoginController extends Controller
             }
 
             $contact = Contact::where('email', $identity['email'])->where('is_deleted', 0)->first();
+            if ($contact && $this->isDisabled($contact)) {
+                return $this->disabledResponse();
+            }
 
             DB::transaction(function () use (&$contact, &$isNew, $identity, $request, $provider) {
                 if (!$contact) {
@@ -89,20 +92,49 @@ class SocialLoginController extends Controller
             });
         }
 
+        if ($this->isDisabled($contact)) {
+            return $this->disabledResponse();
+        }
+
         ContactSocialAccount::where('provider', $provider)
             ->where('provider_user_id', $identity['sub'])
             ->update(['last_login_at' => now()]);
 
         $contact->load('customer');
+        $hasPassword = !empty($contact->getRawOriginal('password'));
+        $contact->setAttribute('has_password', $hasPassword);
 
         return response()->json([
             'user' => $contact,
             'status' => true,
             'message' => $isNew ? 'Account created successfully' : 'Customer Logged In Successfully',
             'token' => $contact->createToken('API TOKEN')->plainTextToken,
+            'is_new_user' => $isNew,
+            // Same value as is_new_user, kept for builds that read it.
             'is_new_account' => $isNew,
-            'has_password' => !empty($contact->getRawOriginal('password')),
+            'has_password' => $hasPassword,
         ], 200);
+    }
+
+    /** A contact or customer switched off by staff cannot sign in. */
+    private function isDisabled(Contact $contact): bool
+    {
+        if ((int) $contact->getRawOriginal('status') === 0) {
+            return true;
+        }
+
+        $customer = $contact->customer;
+
+        return $customer && ((int) $customer->getRawOriginal('is_deleted') === 1 || (int) $customer->getRawOriginal('status') === 0);
+    }
+
+    private function disabledResponse()
+    {
+        return response()->json([
+            'status' => false,
+            'message' => 'This account is disabled. Please contact StorageKeys support.',
+            'error_code' => 'ACCOUNT_DISABLED',
+        ], 403);
     }
 
     /** The active contact already linked to this provider account, if any. */

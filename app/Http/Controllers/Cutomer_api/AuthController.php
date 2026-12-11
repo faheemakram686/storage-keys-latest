@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Cutomer_api;
 
 use App\Mail\Contact\ContactPasswordResetMail;
 use App\Models\Contact;
+use App\Models\ContactSocialAccount;
 use App\Models\Contract;
 use App\Models\Core\Auth\Profile;
 
@@ -11,6 +12,7 @@ use App\Models\Core\Auth\User;
 use App\Models\Customer;
 use App\Models\CustomerAccountDeletion;
 use App\Models\Invoice;
+use App\Services\Auth\AppleTokenRevoker;
 use App\Services\Auth\CustomerOtpService;
 use App\Services\Auth\PasswordResetService;
 use App\Services\CustomerApp\CustomerAppService;
@@ -73,10 +75,17 @@ class AuthController extends Controller
         try {
 
             $customer = Customer::with('primaryContact')->find($request->id);
+            $contact = $request->user();
             return response()->json([
                 'data' => $customer,
                 'status' => true,
                 'message' => 'Customer data',
+                // false for Google/Apple accounts that never set a password:
+                // offer "Set a password" (POST /set-password) instead of "Change password".
+                'has_password' => $contact instanceof Contact && !empty($contact->getRawOriginal('password')),
+                'social_providers' => $contact instanceof Contact
+                    ? ContactSocialAccount::where('contact_id', $contact->id)->pluck('provider')->unique()->values()
+                    : [],
             ], 200);
 
         } catch (\Throwable $th) {
@@ -161,6 +170,16 @@ class AuthController extends Controller
             }
 
             $data = $validated->validated();
+
+            // One phone number per account, otherwise signing in by phone cannot tell them apart.
+            if (!empty($data['phone']) && $this->phoneInUse((string) $data['phone'])) {
+                return response()->json([
+                    'status' => false,
+                    'message' => 'validation error',
+                    'errors' => ['phone' => ['This phone number is already used by another account.']],
+                ], 401);
+            }
+
             $customerType = $data['account_type']
                 ?? $data['customer_type']
                 ?? (!empty($data['company_name']) ? 'company' : 'individual');
@@ -331,12 +350,14 @@ class AuthController extends Controller
             }
 
             $user->load('customer');
+            $user->setAttribute('has_password', true);
 
             return response()->json([
                 'user' => $user,
                 'status' => true,
                 'message' => 'Customer Logged In Successfully',
-                'token' => $user->createToken("API TOKEN")->plainTextToken
+                'token' => $user->createToken("API TOKEN")->plainTextToken,
+                'has_password' => true,
             ], 200);
 
         } catch (\Throwable $th) {
@@ -382,6 +403,24 @@ class AuthController extends Controller
             });
 
         return $matches->count() === 1 ? $matches->first() : null;
+    }
+
+    /** True when an active contact already has this phone number (any format). */
+    private function phoneInUse(string $phone): bool
+    {
+        $digits = self::phoneDigits($phone);
+        if (strlen($digits) < 7) {
+            return false;
+        }
+
+        return Contact::where('is_deleted', 0)
+            ->whereNotNull('phone')
+            ->whereRaw(
+                "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '+', ''), '(', ''), ')', '') LIKE ?",
+                ['%' . substr($digits, -4)]
+            )
+            ->get()
+            ->contains(fn (Contact $contact) => self::phonesMatch($digits, self::phoneDigits((string) $contact->phone)));
     }
 
     /** Digits only, without an international "00" prefix. */
@@ -447,10 +486,18 @@ class AuthController extends Controller
                 ], 401);
             }
 
+            // Accounts made with Google/Apple may have no password: they confirm instead.
+            $hasPassword = !empty($contact->getRawOriginal('password'));
+
             $validator = Validator::make($request->all(), [
-                'password' => ['required', 'string'],
+                'password' => $hasPassword ? ['required', 'string'] : ['nullable', 'string'],
+                'confirm'  => $hasPassword ? ['nullable'] : ['required', 'accepted'],
                 'reason'   => ['required', 'in:' . implode(',', array_keys(CustomerAccountDeletion::REASONS))],
                 'comments' => ['required_if:reason,other', 'nullable', 'string', 'max:1000'],
+                'apple_authorization_code' => ['nullable', 'string', 'max:2048'],
+            ], [
+                'confirm.required' => 'Please confirm that you want to delete your account.',
+                'confirm.accepted' => 'Please confirm that you want to delete your account.',
             ]);
 
             if ($validator->fails()) {
@@ -461,13 +508,17 @@ class AuthController extends Controller
                 ], 422);
             }
 
-            if (!Hash::check($request->password, $contact->getAuthPassword())) {
+            if ($hasPassword && !Hash::check((string) $request->password, $contact->getAuthPassword())) {
                 return response()->json([
                     'status' => false,
                     'message' => 'validation error',
                     'errors' => ['password' => ['The password is incorrect.']],
                 ], 422);
             }
+
+            $hadApple = ContactSocialAccount::where('contact_id', $contact->id)
+                ->where('provider', ContactSocialAccount::PROVIDER_APPLE)
+                ->exists();
 
             DB::transaction(function () use ($request, $contact) {
                 CustomerAccountDeletion::create([
@@ -495,15 +546,26 @@ class AuthController extends Controller
 
                 Contact::whereIn('id', $contactIds)->update(['is_deleted' => 1, 'status' => 0]);
 
+                // Free the Google/Apple accounts so they could sign up again later.
+                ContactSocialAccount::whereIn('contact_id', $contactIds)->delete();
+
                 DB::table('personal_access_tokens')
                     ->where('tokenable_type', Contact::class)
                     ->whereIn('tokenable_id', $contactIds)
                     ->delete();
             });
 
+            // Apple requires revoking Sign in with Apple when the account is deleted.
+            $appleRevoked = false;
+            $code = trim((string) $request->input('apple_authorization_code'));
+            if ($hadApple && $code !== '') {
+                $appleRevoked = app(AppleTokenRevoker::class)->revokeWithAuthorizationCode($code);
+            }
+
             return response()->json([
                 'status' => true,
                 'message' => 'Your account has been deleted successfully.',
+                'apple_revoked' => $appleRevoked,
             ], 200);
 
         } catch (\Throwable $th) {

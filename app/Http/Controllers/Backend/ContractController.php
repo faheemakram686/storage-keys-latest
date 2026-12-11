@@ -143,6 +143,9 @@ class ContractController extends Controller
                 'agreement_html' => $c->contractTemplate ? (string) $c->contractTemplate->temp_body : null,
                 // The model's accessor turns is_signed into "Signed" / "Not Signed".
                 'is_signed' => (int) $c->getRawOriginal('is_signed') === 1,
+                'signature_url' => !empty($c->sign_image)
+                    ? url('storage/uploads/contract_sign_images/' . $c->sign_image)
+                    : null,
                 'pdf_url' => url('customer-api/contract-pdf/' . $c->id),
                 'currency' => \App\Services\CustomerApp\CustomerAppService::CURRENCY,
             ],

@@ -93,6 +93,16 @@ class CustomerHomeController extends Controller
     {
 //        return $request->all();
         try {
+            // Google/Apple accounts without a password set one with /set-password first.
+            $current = Contact::find(optional(Auth::user())->id);
+            if ($current && empty($current->getRawOriginal('password'))) {
+                return response()->json([
+                    'status' => false,
+                    'message' => 'This account has no password yet. Please set a password first.',
+                    'error_code' => 'PASSWORD_NOT_SET',
+                ], 409);
+            }
+
             $validateUser = Validator::make($request->all(),
                 [
                     'current_password' => ['required', new MatchOldPassword()],

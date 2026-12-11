@@ -99,7 +99,9 @@ class BookingController extends Controller
     {
         return $this->run(function () use ($request) {
             $this->validateQuery($request, [
+                // "open" = every unfinished booking (draft … awaiting_payment).
                 'status' => 'sometimes|nullable|in:' . implode(',', [
+                    'open',
                     Booking::STATUS_DRAFT, Booking::STATUS_DOCUMENTS_PENDING, Booking::STATUS_AWAITING_SIGNATURE,
                     Booking::STATUS_AWAITING_PAYMENT, Booking::STATUS_ACTIVE, Booking::STATUS_CANCELLED,
                     Booking::STATUS_EXPIRED,

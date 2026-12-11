@@ -330,6 +330,67 @@ class CustomerAppApiTest extends BaseTestCase
             ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.type', 'move_out');
     }
 
+    /** @test */
+    public function move_requests_show_progress_and_a_pending_one_can_be_cancelled()
+    {
+        [$customer, $contact] = $this->makeCustomer();
+        [, $otherContact] = $this->makeCustomer();
+        $contract = $this->makeContract($customer);
+        $date = now()->addDays(3)->toDateString();
+
+        $moveIn = $this->asCustomer($contact)->postJson('/customer-api/move-in-request', ['contract_id' => $contract, 'date' => $date])
+            ->assertOk()->json('movieRequest.id');
+        $moveOut = $this->postJson('/customer-api/move-out-request', ['contract_id' => $contract, 'date' => $date])
+            ->assertOk()->json('movieRequest.id');
+
+        // Staff record the move-in.
+        $this->insertRow('move_ins', ['customer_id' => $customer->id, 'contract_id' => $contract, 'is_deleted' => 0, 'status' => 1]);
+
+        $list = collect($this->postJson('/customer-api/move-requests')->assertOk()->json('data'))->keyBy('id');
+        $this->assertSame('completed', $list[$moveIn]['progress']);
+        $this->assertSame('pending', $list[$moveOut]['progress']);
+
+        $this->postJson('/customer-api/move-request/cancel', ['id' => $moveIn])
+            ->assertStatus(409)->assertJsonPath('error_code', 'MOVE_COMPLETED');
+
+        $this->app['auth']->forgetGuards();
+        $this->asCustomer($otherContact)->postJson('/customer-api/move-request/cancel', ['id' => $moveOut])->assertStatus(404);
+
+        $this->app['auth']->forgetGuards();
+        $this->asCustomer($contact)->postJson('/customer-api/move-request/cancel', ['id' => $moveOut])
+            ->assertOk()->assertJsonPath('data.progress', 'cancelled');
+        $this->postJson('/customer-api/move-request/cancel', ['id' => $moveOut])
+            ->assertStatus(409)->assertJsonPath('error_code', 'ALREADY_CANCELLED');
+    }
+
+    /** @test */
+    public function register_refuses_a_phone_number_another_account_uses()
+    {
+        Mail::fake();
+        $tail = $this->uniquePhoneTail();
+        $this->makeCustomer(['phone' => '+971 50 ' . $tail]);
+
+        $this->postJson('/customer-api/customer/register', [
+            'first_name' => 'Sara', 'last_name' => 'Khan',
+            'email' => $this->stamp . 'dup@example.test',
+            'phone' => '050' . $tail,
+            'password' => 'secret123', 'password_confirmation' => 'secret123',
+        ])->assertStatus(401)->assertJsonStructure(['errors' => ['phone']]);
+    }
+
+    /** @test */
+    public function the_user_object_says_whether_a_password_is_set_and_change_password_needs_one()
+    {
+        [, $contact] = $this->makeCustomer(['password' => 'secret123']);
+        $this->postJson('/customer-api/customer/login', ['login' => $contact->email, 'password' => 'secret123'])
+            ->assertOk()->assertJsonPath('user.has_password', true);
+
+        [, $social] = $this->makeCustomer(['password' => null]);
+        $this->asCustomer($social)->postJson('/customer-api/reset-password', [
+            'current_password' => 'x', 'password' => 'newpass123', 'password_confirmation' => 'newpass123',
+        ])->assertStatus(409)->assertJsonPath('error_code', 'PASSWORD_NOT_SET');
+    }
+
     // ------------------------------------------------------------ contracts
 
     /** @test */
@@ -342,6 +403,7 @@ class CustomerAppApiTest extends BaseTestCase
 
         $this->asCustomer($contact)->postJson('/customer-api/contract-detail', ['contract_id' => $mine])
             ->assertOk()
+            ->assertJsonPath('data.signature_url', null)
             ->assertJsonPath('data.contract.id', $mine)
             ->assertJsonPath('data.is_signed', false)
             ->assertJsonMissingPath('data.contract.user_rensonsible');
@@ -532,7 +594,107 @@ class CustomerAppApiTest extends BaseTestCase
         ])->assertStatus(422)->assertJsonPath('error_code', 'SOCIAL_EMAIL_REQUIRED');
     }
 
+    /** @test */
+    public function social_login_reports_is_new_user_and_login_reports_has_password()
+    {
+        $keys = $this->fakeProviderKeys('google');
+
+        $this->postJson('/customer-api/customer/social-login', [
+            'provider' => 'google',
+            'id_token' => $this->idToken($keys, 'google', ['sub' => 'g-' . $this->stamp, 'email' => $this->stamp . '@gmail.test']),
+        ])->assertOk()->assertJsonPath('is_new_user', true)->assertJsonPath('is_new_account', true)
+            ->assertJsonPath('user.has_password', false);
+
+        [, $contact] = $this->makeCustomer(['password' => 'secret123']);
+        $this->postJson('/customer-api/customer/login', ['login' => $contact->email, 'password' => 'secret123'])
+            ->assertOk()->assertJsonPath('has_password', true);
+    }
+
+    /** @test */
+    public function social_login_refuses_a_disabled_account_with_403()
+    {
+        $keys = $this->fakeProviderKeys('apple');
+        [$customer, $contact] = $this->makeCustomer(['password' => 'secret123']);
+        $customer->status = 0;
+        $customer->save();
+
+        $this->postJson('/customer-api/customer/social-login', [
+            'provider' => 'apple',
+            'id_token' => $this->idToken($keys, 'apple', ['sub' => 'a-' . $this->stamp, 'email' => $contact->email]),
+        ])->assertStatus(403)->assertJsonPath('error_code', 'ACCOUNT_DISABLED');
+
+        $this->assertFalse(ContactSocialAccount::where('provider_user_id', 'a-' . $this->stamp)->exists());
+    }
+
+    /** @test */
+    public function an_apple_account_without_password_can_be_deleted_and_apple_is_revoked()
+    {
+        $keys = $this->fakeProviderKeys('apple');
+        Config::set('services.apple_signin.team_id', 'TEAM123456');
+        Config::set('services.apple_signin.key_id', 'KEY1234567');
+        Config::set('services.apple_signin.private_key', $this->makeEcKey());
+        Http::fake([
+            'https://appleid.apple.com/auth/token' => Http::response(['access_token' => 'at', 'refresh_token' => 'rt-' . $this->stamp], 200),
+            'https://appleid.apple.com/auth/revoke' => Http::response('', 200),
+        ]);
+
+        $login = $this->postJson('/customer-api/customer/social-login', [
+            'provider' => 'apple',
+            'id_token' => $this->idToken($keys, 'apple', ['sub' => 'a-' . $this->stamp, 'email' => $this->stamp . '@privaterelay.appleid.com']),
+        ])->assertOk()->assertJsonPath('has_password', false);
+        $contactId = $login->json('user.id');
+        $token = $login->json('token');
+
+        $this->withToken($token)->postJson('/customer-api/profile')
+            ->assertOk()->assertJsonPath('has_password', false)->assertJsonPath('social_providers', ['apple']);
+
+        $this->withToken($token)->postJson('/customer-api/delete-account', ['reason' => 'moving_away'])
+            ->assertStatus(422)->assertJsonStructure(['errors' => ['confirm']]);
+
+        $this->withToken($token)->postJson('/customer-api/delete-account', [
+            'reason' => 'moving_away',
+            'confirm' => true,
+            'apple_authorization_code' => 'code-from-apple',
+        ])->assertOk()->assertJsonPath('status', true)->assertJsonPath('apple_revoked', true);
+
+        $this->assertSame(1, (int) Contact::find($contactId)->is_deleted);
+        $this->assertFalse(ContactSocialAccount::where('contact_id', $contactId)->exists());
+        Http::assertSent(fn ($request) => $request->url() === 'https://appleid.apple.com/auth/revoke'
+            && $request['token'] === 'rt-' . $this->stamp
+            && $request['client_id'] === 'apple-client-id');
+    }
+
+    /** @test */
+    public function an_account_with_a_password_still_needs_it_to_be_deleted()
+    {
+        [, $contact] = $this->makeCustomer(['password' => 'secret123']);
+
+        $this->asCustomer($contact)->postJson('/customer-api/delete-account', ['reason' => 'moving_away', 'confirm' => true])
+            ->assertStatus(422)->assertJsonStructure(['errors' => ['password']]);
+        $this->asCustomer($contact)->postJson('/customer-api/delete-account', ['reason' => 'moving_away', 'password' => 'wrong'])
+            ->assertStatus(422);
+        $this->asCustomer($contact)->postJson('/customer-api/delete-account', ['reason' => 'moving_away', 'password' => 'secret123'])
+            ->assertOk()->assertJsonPath('apple_revoked', false);
+    }
+
     // --------------------------------------------------------------- helpers
+
+    private function makeEcKey(): string
+    {
+        $options = ['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1'];
+        foreach ([getenv('OPENSSL_CONF') ?: null, dirname(PHP_BINARY) . '/extras/ssl/openssl.cnf', dirname(PHP_BINARY) . '/extras/openssl/openssl.cnf'] as $config) {
+            if ($config && is_file($config)) {
+                $options['config'] = $config;
+                break;
+            }
+        }
+        $resource = openssl_pkey_new($options);
+        $this->assertNotFalse($resource, 'Could not create an EC key for the test.');
+        openssl_pkey_export($resource, $private, null, $options);
+
+        return $private;
+    }
+
 
     private function asCustomer(Contact $contact): self
     {

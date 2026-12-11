@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "StorageKeys Customer App API",
-    "description": "Customer mobile app API (v1.1, with in-app booking). Run 'Sign in' first: it stores the token for every other request. See StorageKeys-Customer-App-API-Guide.pdf.",
+    "description": "Customer mobile app API (v1.2, with in-app booking). Run 'Sign in' first: it stores the token for every other request. See StorageKeys-Customer-App-API-Guide.pdf.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -1380,7 +1380,7 @@
                 "move-requests"
               ]
             },
-            "description": "",
+            "description": "Each request has progress: pending, completed or cancelled.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -1394,6 +1394,53 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"type\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Cancel a move request",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/customer-api/move-request/cancel",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customer-api",
+                "move-request",
+                "cancel"
+              ]
+            },
+            "description": "Only pending requests. 409 ALREADY_CANCELLED or MOVE_COMPLETED.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": 1\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1586,7 +1633,7 @@
           }
         },
         {
-          "name": "Delete account",
+          "name": "Delete account (has password)",
           "request": {
             "method": "POST",
             "header": [
@@ -1622,7 +1669,53 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"ahmed@example.com\",\n  \"password\": \"secret123\",\n  \"reason\": \"moving_away\",\n  \"comments\": \"\"\n}",
+              "raw": "{\n  \"password\": \"secret123\",\n  \"reason\": \"moving_away\",\n  \"comments\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete account (Google/Apple, no password)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/customer-api/delete-account",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customer-api",
+                "delete-account"
+              ]
+            },
+            "description": "For accounts where /profile says has_password: false. apple_authorization_code is for Apple accounts only.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"confirm\": true,\n  \"reason\": \"moving_away\",\n  \"comments\": \"\",\n  \"apple_authorization_code\": \"<authorizationCode from Sign in with Apple>\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2537,7 +2630,7 @@
                 }
               ]
             },
-            "description": "",
+            "description": "status is optional: a booking status, or open for every booking still in progress.",
             "auth": {
               "type": "bearer",
               "bearer": [

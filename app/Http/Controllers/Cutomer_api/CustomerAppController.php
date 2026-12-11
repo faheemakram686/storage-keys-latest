@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Cutomer_api;
 use App\Http\Controllers\Controller;
 use App\Models\Contact;
 use App\Models\Invoice;
+use App\Models\MoveIn;
 use App\Models\MoveInRequest;
+use App\Models\MoveOut;
 use App\Repo\Interfaces\InvoiceInterface;
 use App\Services\CustomerApp\CustomerAppService;
 use Illuminate\Http\Request;
@@ -174,11 +176,71 @@ class CustomerAppController extends Controller
             $query->where('type', $request->input('type'));
         }
 
+        $requests = $query->orderBy('id', 'DESC')->get();
+        foreach ($requests as $moveRequest) {
+            $moveRequest->setAttribute('progress', $this->moveRequestProgress($moveRequest));
+        }
+
         return response()->json([
             'status' => true,
             'message' => 'Move requests',
-            'data' => $query->orderBy('id', 'DESC')->get(),
+            'data' => $requests,
         ], 200);
+    }
+
+    /** Cancel one of the customer's move requests while it is still pending. */
+    public function cancelMoveRequest(Request $request)
+    {
+        $validator = Validator::make($request->all(), ['id' => 'required|integer']);
+        if ($validator->fails()) {
+            return $this->validationError($validator);
+        }
+
+        $moveRequest = MoveInRequest::where('id', (int) $request->input('id'))
+            ->where('customer_id', $request->user()->customer_id)
+            ->where('is_deleted', 0)
+            ->first();
+        if (!$moveRequest) {
+            return response()->json(['status' => false, 'message' => 'Move request not found'], 404);
+        }
+
+        $progress = $this->moveRequestProgress($moveRequest);
+        if ($progress !== self::MOVE_PENDING) {
+            return response()->json([
+                'status' => false,
+                'message' => $progress === self::MOVE_COMPLETED
+                    ? 'This move has already been completed.'
+                    : 'This request is already cancelled.',
+                'error_code' => $progress === self::MOVE_COMPLETED ? 'MOVE_COMPLETED' : 'ALREADY_CANCELLED',
+            ], 409);
+        }
+
+        $moveRequest->status = 0;
+        $moveRequest->save();
+        $moveRequest->setAttribute('progress', self::MOVE_CANCELLED);
+
+        return response()->json([
+            'status' => true,
+            'message' => 'Move request cancelled',
+            'data' => $moveRequest,
+        ], 200);
+    }
+
+    /**
+     * pending: waiting for the team; completed: staff recorded the move-in /
+     * move-out for the contract; cancelled: the request was switched off.
+     */
+    private function moveRequestProgress(MoveInRequest $moveRequest): string
+    {
+        $done = ($moveRequest->type === MoveInRequest::TYPE_MOVE_OUT ? MoveOut::query() : MoveIn::query())
+            ->where('contract_id', $moveRequest->contract_id)
+            ->where('is_deleted', 0)
+            ->exists();
+        if ($done) {
+            return self::MOVE_COMPLETED;
+        }
+
+        return (int) $moveRequest->getRawOriginal('status') === 0 ? self::MOVE_CANCELLED : self::MOVE_PENDING;
     }
 
     private function customerInvoice(Request $request, int $invoiceId): ?Invoice
@@ -195,6 +257,10 @@ class CustomerAppController extends Controller
 
         return $invoice ? $invoice->applyResolvedPaymentStatus() : null;
     }
+
+    private const MOVE_PENDING = 'pending';
+    private const MOVE_COMPLETED = 'completed';
+    private const MOVE_CANCELLED = 'cancelled';
 
     private function validationError($validator)
     {

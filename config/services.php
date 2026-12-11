@@ -135,6 +135,14 @@ return [
         'client_ids' => array_values(array_filter(array_map('trim', explode(',', (string) env('GOOGLE_SIGNIN_CLIENT_IDS', ''))))),
     ],
     'apple_signin' => [
-        'client_ids' => array_values(array_filter(array_map('trim', explode(',', (string) env('APPLE_SIGNIN_CLIENT_IDS', ''))))),
+        // ID tokens from the iOS app carry the app's bundle ID as "aud".
+        'client_ids' => array_values(array_filter(array_map('trim', explode(',', (string) env('APPLE_SIGNIN_CLIENT_IDS', 'com.storagekeys.customer.app'))))),
+        // Optional: lets account deletion revoke the user's Apple sign-in
+        // (Apple Developer > Keys > a key with "Sign in with Apple" enabled).
+        'team_id' => env('APPLE_SIGNIN_TEAM_ID'),
+        'key_id' => env('APPLE_SIGNIN_KEY_ID'),
+        // The .p8 key's contents, or a path to the .p8 file.
+        'private_key' => env('APPLE_SIGNIN_PRIVATE_KEY'),
+        'private_key_path' => env('APPLE_SIGNIN_PRIVATE_KEY_PATH'),
     ],
 ];
