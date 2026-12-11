@@ -140,13 +140,20 @@ class CustomerHomeController extends Controller
     {
 //        return $request->all();
         try {
+            // "id" is no longer needed: the signed-in contact is always the one updated.
             $validateUser = Validator::make($request->all(),
                 [
-                    'id' => ['required'],
-                    'first_name' => ['required'],
-                    'last_name' => ['required'],
-                    'email' => ['required'],
-                    'phone' => ['required'],
+                    'id' => ['nullable'],
+                    'first_name' => ['required', 'string', 'max:100'],
+                    'last_name' => ['required', 'string', 'max:100'],
+                    'email' => ['required', 'email', 'max:255',
+                        \Illuminate\Validation\Rule::unique('contacts', 'email')
+                            ->ignore(Auth::user()->id)
+                            ->where('is_deleted', 0)],
+                    'phone' => ['required', 'string', 'max:40'],
+                    'company_name' => ['nullable', 'string', 'max:150'],
+                    'city' => ['nullable', 'string', 'max:100'],
+                    'address' => ['nullable', 'string', 'max:255'],
                 ]);
 
             if ($validateUser->fails()) {
@@ -164,12 +171,20 @@ class CustomerHomeController extends Controller
             $contact->phone = $request->phone;
             if($contact->save()){
                 if ($contact->contact_type === 'primary' || $contact->contact_type === 'Primary') {
-                    $contact->customer()->update([
+                    $customerFields = [
                         'email' => $request->email,
                         'phone' => $request->phone,
                         'customer_name' => trim($request->first_name . ' ' . $request->last_name),
-                    ]);
+                    ];
+                    // Company, city and address change only when the app sends them.
+                    foreach (['company_name', 'city', 'address'] as $field) {
+                        if ($request->exists($field)) {
+                            $customerFields[$field] = $request->input($field);
+                        }
+                    }
+                    $contact->customer()->update($customerFields);
                 }
+                $contact->load('customer');
                 return response()->json([
                     'user' => $contact,
                     'status' => true,

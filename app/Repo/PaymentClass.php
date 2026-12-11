@@ -135,10 +135,17 @@ class PaymentClass implements PaymentInterface {
     public function getCustomerAllPayments($id)
     {
         try {
-            $qry=Payment::query();
+            // invoice / order: the number shown next to each payment in the app.
+            $qry=Payment::with([
+                'invoice:id,invoice_no,invoice_date,due_date,grand_total,contract_id',
+                'order:id,status,total_amount,payment_method,created_at',
+            ]);
             $qry=$qry->where('customer_id',$id);
             $qry=$qry->where('is_deleted',0)->orderBy('id','DESC');
-            $qry=$qry->get();
+            $qry=$qry->get()->each(function ($payment) {
+                $payment->setAttribute('payment_method_label', Payment::methodLabel($payment->payment_method));
+                $payment->setAttribute('reference', 'PAY-' . $payment->id);
+            });
 
             return response()->json([
                 'Payments' => $qry,

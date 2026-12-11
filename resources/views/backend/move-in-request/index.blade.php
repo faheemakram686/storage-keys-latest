@@ -33,6 +33,7 @@
                             <th class="nk-tb-col text-left"><span class="sub-text">Sr No.</span></th>
                             <th class="nk-tb-col"><span class="sub-text">Customer</span></th>
                             <th class="nk-tb-col"><span class="sub-text">Contract</span></th>
+                            <th class="nk-tb-col"><span class="sub-text">Type</span></th>
                             <th class="nk-tb-col"><span class="sub-text">Request Date</span></th>
                             <th class="nk-tb-col"><span class="sub-text">Generated Barcodes</span></th>
                             <th class="nk-tb-col"><span class="sub-text">Status</span></th>
@@ -321,6 +322,7 @@
                                 ' <td class="nk-tb-col nk-tb-col-tools sorting_1">'+c+'</td>'+
                             ' <td class="nk-tb-col nk-tb-col-tools">'+data[i].customer.customer_name+'</td>'+
                             ' <td class="nk-tb-col nk-tb-col-tools contract_id "  data='+ data[i].contract.id +'>'+data[i].contract.subject+'</td>'+
+                            ' <td class="nk-tb-col nk-tb-col-tools">'+(data[i].type === 'move_out' ? '<span class="badge badge-warning">Move-out</span>' : '<span class="badge badge-info">Move-in</span>')+'</td>'+
                             ' <td class="nk-tb-col nk-tb-col-tools">'+data[i].request_date+'</td>'+
                             ' <td class="nk-tb-col nk-tb-col-tools">'+data[i].barcode_count+'</td>'+
                             '<td class="nk-tb-col nk-tb-col-tools" >'+

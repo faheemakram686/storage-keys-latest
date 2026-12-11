@@ -119,7 +119,8 @@ class OrderClass implements OrderInterface {
     public function getCustomerOrderApi($customerid)
     {
         try {
-            $qry=Order::with('customer.contact');
+            // orderItems: products of each order, shown on the order detail screen.
+            $qry=Order::with('customer.contact', 'orderItems');
             $qry=$qry->where('customer_id',$customerid);
             $qry=$qry->where('is_deleted',0)->orderBy('id','DESC');
             $qry=$qry->get();

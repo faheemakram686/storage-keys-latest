@@ -33,6 +33,11 @@ class Contact extends Authenticatable
         return $this->belongsTo(Customer::class, 'customer_id', 'id');
     }
 
+    public function socialAccounts()
+    {
+        return $this->hasMany(ContactSocialAccount::class, 'contact_id', 'id');
+    }
+
     public function setStatusAttribute($value)
     {
         if($value==0){

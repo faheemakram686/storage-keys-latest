@@ -28,6 +28,21 @@ class Payment extends Model
         return $this->belongsTo(Invoice::class, 'invoice_id', 'id');
     }
 
+    public function order()
+    {
+        return $this->belongsTo(Order::class, 'order_id', 'id');
+    }
+
+    /** payment_method is stored as 1 = Cash, 2 = Bank, anything else = Online (card / N-Genius). */
+    public static function methodLabel($method): string
+    {
+        return match ((int) $method) {
+            1 => 'Cash',
+            2 => 'Bank',
+            default => 'Online',
+        };
+    }
+
     public function setStatusAttribute($value)
     {
         if($value==0){

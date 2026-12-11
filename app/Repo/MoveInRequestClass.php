@@ -30,7 +30,7 @@ class MoveInRequestClass implements MoveInRequestInterface {
         }
     }
 
-    public function saveMoveInRequestApi($request)
+    public function saveMoveInRequestApi($request, $type = MoveInRequest::TYPE_MOVE_IN)
     {
         try {
             $validateUser = Validator::make($request->all(),
@@ -58,11 +58,27 @@ class MoveInRequestClass implements MoveInRequestInterface {
                 ], 404);
             }
 
+            // A customer moves out only after paying what the contract still owes.
+            if ($type === MoveInRequest::TYPE_MOVE_OUT) {
+                $appService = app(\App\Services\CustomerApp\CustomerAppService::class);
+                $pending = $appService->pendingInvoices((int) $request->customer_id, (int) $request->contract_id);
+                if ($pending->isNotEmpty()) {
+                    return response()->json([
+                        'status' => false,
+                        'message' => 'Please pay outstanding balances before moving out.',
+                        'error_code' => 'PENDING_INVOICES',
+                        'pending_invoices' => $pending->map(fn ($invoice) => $appService->invoiceSummary($invoice))->values(),
+                        'amount_due' => round((float) $pending->sum(fn ($invoice) => $invoice->balanceAmount()), 2),
+                    ], 422);
+                }
+            }
+
             $country=new MoveInRequest();
             $country->customer_id = $request->customer_id;
             $country->contract_id = $request->contract_id;
+            $country->type = $type;
             $country->request_date = $request->date;
-            $country->note = $request->request_type;
+            $country->note = $request->filled('note') ? $request->note : $request->request_type;
             $country->status=1;
             if($country->save()){
                 return response()->json([

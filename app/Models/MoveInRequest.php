@@ -9,6 +9,9 @@ class MoveInRequest extends Model
 {
     use HasFactory;
 
+    public const TYPE_MOVE_IN = 'move_in';
+    public const TYPE_MOVE_OUT = 'move_out';
+
     public function customer()
     {
         return $this->belongsTo(Customer::class, 'customer_id', 'id');

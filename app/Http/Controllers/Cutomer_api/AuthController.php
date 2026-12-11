@@ -13,6 +13,7 @@ use App\Models\CustomerAccountDeletion;
 use App\Models\Invoice;
 use App\Services\Auth\CustomerOtpService;
 use App\Services\Auth\PasswordResetService;
+use App\Services\CustomerApp\CustomerAppService;
 use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
 use Illuminate\Support\Facades\Auth;
@@ -45,6 +46,10 @@ class AuthController extends Controller
             $invoice = $invoice->where('customer_id',$request->id);
             $invoice = $invoice->where('is_deleted',0);
             $data['invoice'] = $invoice->latest('id')->first();
+
+            // Home screen figures (added for the app; the keys above are unchanged).
+            $data['customer'] = $customer;
+            $data['summary'] = app(CustomerAppService::class)->dashboardSummary((int) $request->id);
 
 
             return response()->json([
@@ -144,6 +149,7 @@ class AuthController extends Controller
                 'customer_type' => 'nullable|in:individual,company',
                 'account_type'  => 'nullable|in:individual,company',
                 'email'         => 'required|email|unique:contacts,email,NULL,id,is_deleted,0',
+                'phone'         => ['nullable', 'string', 'max:40', 'regex:/^\+?[0-9\s\-()]{7,20}$/'],
                 'password'      => 'required|confirmed|min:8',
             ]);
               if($validated->fails()){
@@ -180,6 +186,7 @@ class AuthController extends Controller
                 'last_name' => $lastName,
                 'company_name' => $companyName,
                 'email' => $data['email'],
+                'phone' => isset($data['phone']) ? trim($data['phone']) : null,
                 'password' => $data['password']
             ];
 
@@ -296,9 +303,12 @@ class AuthController extends Controller
     public function loginCustomer(Request $request)
     {
         try {
+            // "login" takes an email or a phone number. "email" is still accepted
+            // so app builds that send it keep working.
             $validateUser = Validator::make($request->all(),
                 [
-                    'email' => 'required|email',
+                    'login' => 'required_without:email|nullable|string|max:255',
+                    'email' => 'required_without:login|nullable|email',
                     'password' => 'required'
                 ]);
 
@@ -310,14 +320,17 @@ class AuthController extends Controller
                 ], 401);
             }
 
-            if(!Auth::guard('contact')->attempt($request->only(['email', 'password']) + ['is_deleted' => 0])){
+            $identifier = trim((string) ($request->input('login') ?: $request->input('email')));
+            $user = $this->findContactForLogin($identifier);
+
+            if (!$user || empty($user->password) || !Hash::check((string) $request->input('password'), $user->password)) {
                 return response()->json([
                     'status' => false,
-                    'message' => 'Email & Password does not match with our record.',
+                    'message' => 'Email/phone and password do not match our records.',
                 ], 401);
             }
 
-            $user = Contact::with('customer')->where('email', $request->email)->where('is_deleted', 0)->first();
+            $user->load('customer');
 
             return response()->json([
                 'user' => $user,
@@ -334,6 +347,70 @@ class AuthController extends Controller
             ], 500);
 
         }
+    }
+
+    /**
+     * Find the active contact for an email address or a phone number.
+     * Phone numbers are compared by digits only, so "+971 50 123 4567",
+     * "00971501234567" and "0501234567" match the same contact. A phone
+     * number shared by more than one contact signs nobody in.
+     */
+    private function findContactForLogin(string $identifier): ?Contact
+    {
+        if ($identifier === '') {
+            return null;
+        }
+
+        if (filter_var($identifier, FILTER_VALIDATE_EMAIL)) {
+            return Contact::where('email', $identifier)->where('is_deleted', 0)->first();
+        }
+
+        $digits = self::phoneDigits($identifier);
+        if (strlen($digits) < 7) {
+            return null;
+        }
+
+        $matches = Contact::where('is_deleted', 0)
+            ->whereNotNull('phone')
+            ->whereRaw(
+                "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '+', ''), '(', ''), ')', '') LIKE ?",
+                ['%' . substr($digits, -4)]
+            )
+            ->get()
+            ->filter(function (Contact $contact) use ($digits) {
+                return self::phonesMatch($digits, self::phoneDigits((string) $contact->phone));
+            });
+
+        return $matches->count() === 1 ? $matches->first() : null;
+    }
+
+    /** Digits only, without an international "00" prefix. */
+    private static function phoneDigits(string $phone): string
+    {
+        $digits = preg_replace('/\D+/', '', $phone);
+
+        return str_starts_with($digits, '00') ? substr($digits, 2) : $digits;
+    }
+
+    /**
+     * Two numbers match when they are equal, or when one is the other with
+     * a country code in front (trunk "0" ignored), e.g. 971501234567 and
+     * 0501234567. The shorter one needs at least 7 digits.
+     */
+    private static function phonesMatch(string $a, string $b): bool
+    {
+        if ($a === '' || $b === '') {
+            return false;
+        }
+        if ($a === $b) {
+            return true;
+        }
+
+        $a = ltrim($a, '0');
+        $b = ltrim($b, '0');
+
+        return min(strlen($a), strlen($b)) >= 7
+            && (str_ends_with($a, $b) || str_ends_with($b, $a));
     }
 
     /**
@@ -496,6 +573,8 @@ class AuthController extends Controller
                     'customer_type' => $registrationData['customer_type'],
                     'customer_name' => trim($registrationData['first_name'] . ' ' . $registrationData['last_name']),
                     'company_name' => $registrationData['company_name'],
+                    'email'        => $registrationData['email'],
+                    'phone'        => $registrationData['phone'] ?? null,
                     'status'       => 1, // Active - OTP verified
                 ]);
 
@@ -508,6 +587,11 @@ class AuthController extends Controller
                     'status'      => 1, // Active - OTP verified
                     'contact_type' => 'primary',
                 ]);
+
+                if (!empty($registrationData['phone'])) {
+                    $contact->phone = $registrationData['phone'];
+                    $contact->save();
+                }
             });
 
             // Delete pending registration

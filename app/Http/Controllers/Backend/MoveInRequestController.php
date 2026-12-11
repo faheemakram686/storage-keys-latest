@@ -37,8 +37,13 @@ class MoveInRequestController extends Controller
     public function saveMoveInRequestApi(Request $request)
     {
 
-        return $this->moveInRequest->saveMoveInRequestApi($request);
+        return $this->moveInRequest->saveMoveInRequestApi($request, \App\Models\MoveInRequest::TYPE_MOVE_IN);
 
+    }
+
+    public function saveMoveOutRequestApi(Request $request)
+    {
+        return $this->moveInRequest->saveMoveInRequestApi($request, \App\Models\MoveInRequest::TYPE_MOVE_OUT);
     }
 
     public function getAllMoveInRequest()

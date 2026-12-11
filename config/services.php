@@ -128,4 +128,13 @@ return [
         'site_key' => env('RECAPTCHA_SITE_KEY', env('INVISIBLE_RECAPTCHA_SITEKEY')),
         'secret_key' => env('RECAPTCHA_SECRET_KEY', env('INVISIBLE_RECAPTCHA_SECRETKEY')),
     ],
+
+    // Mobile app sign-in. Comma-separated OAuth client IDs the ID token may be issued
+    // for: Google iOS/Android/web client IDs, Apple app bundle ID / Services ID.
+    'google_signin' => [
+        'client_ids' => array_values(array_filter(array_map('trim', explode(',', (string) env('GOOGLE_SIGNIN_CLIENT_IDS', ''))))),
+    ],
+    'apple_signin' => [
+        'client_ids' => array_values(array_filter(array_map('trim', explode(',', (string) env('APPLE_SIGNIN_CLIENT_IDS', ''))))),
+    ],
 ];

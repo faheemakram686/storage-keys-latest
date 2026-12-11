@@ -118,9 +118,71 @@ class ContractController extends Controller
         return view('backend.contract.contract-customer-view')->with(compact('data'));
     }
 
+    /**
+     * Mobile API: one contract of the signed-in customer, with its storage
+     * units and the agreement text filled in with the customer's details.
+     */
+    public function contractDetailApi(Request $request)
+    {
+        $contractId = (int) ($request->route('id') ?? $request->input('contract_id'));
+        $contract = $this->customerContractOrNull($contractId, $request);
+        if (!$contract) {
+            return response()->json(['status' => false, 'message' => 'Contract not found'], 404);
+        }
+
+        $this->applyContractTemplateVariables($contract);
+        $c = $contract[0];
+        $c->unsetRelation('userRensonsible');
+
+        return response()->json([
+            'status' => true,
+            'message' => 'Contract detail',
+            'data' => [
+                'contract' => $c,
+                'agreement_html' => $c->contractTemplate ? (string) $c->contractTemplate->temp_body : null,
+                // The model's accessor turns is_signed into "Signed" / "Not Signed".
+                'is_signed' => (int) $c->getRawOriginal('is_signed') === 1,
+                'pdf_url' => url('customer-api/contract-pdf/' . $c->id),
+                'currency' => \App\Services\CustomerApp\CustomerAppService::CURRENCY,
+            ],
+        ], 200);
+    }
+
+    /** Mobile API: the contract PDF, for the signed-in customer's own contracts only. */
+    public function contractPdfApi(Request $request, $id)
+    {
+        $contract = $this->customerContractOrNull((int) $id, $request);
+        if (!$contract) {
+            return response()->json(['status' => false, 'message' => 'Contract not found'], 404);
+        }
+
+        return $this->renderContractPdf($contract, (int) $id);
+    }
+
+    /** The contract (as getContract returns it) when it belongs to the signed-in customer. */
+    private function customerContractOrNull(int $contractId, Request $request)
+    {
+        $customerId = optional($request->user())->customer_id;
+        if ($contractId <= 0 || !$customerId) {
+            return null;
+        }
+
+        $contract = $this->contract->getContract($contractId);
+        if (empty($contract[0]) || (int) $contract[0]->customer_id !== (int) $customerId) {
+            return null;
+        }
+
+        return $contract;
+    }
+
     public function contractPdf(Request $request)
     {
-        $data['contract'] = $this->contract->getContract($request->id);
+        return $this->renderContractPdf($this->contract->getContract($request->id), $request->id);
+    }
+
+    private function renderContractPdf($contract, $id)
+    {
+        $data['contract'] = $contract;
         $this->applyContractTemplateVariables($data['contract']);
 
         // Reshape Arabic only in the contract body (much faster than full document + CSS).
@@ -139,7 +201,7 @@ class ContractController extends Controller
                 'isFontSubsettingEnabled' => true,
             ]);
 
-        return $pdf->stream('contract-'.$request->id.'.pdf');
+        return $pdf->stream('contract-'.$id.'.pdf');
     }
 
     /**

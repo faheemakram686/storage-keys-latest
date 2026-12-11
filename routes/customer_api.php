@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\Cutomer_api\AuthController;
+use App\Http\Controllers\Cutomer_api\CustomerAppController;
+use App\Http\Controllers\Cutomer_api\SocialLoginController;
 
 use App\Http\Controllers\Core\Auth\User\UserUpdateController;
 
@@ -35,6 +37,8 @@ Route::post('/customer/login', [AuthController::class, 'loginCustomer'])
     ->middleware('throttle:10,1,customer-login');
 Route::post('/customer/forgot-password', [AuthController::class, 'forgotPasswordCustomer'])
     ->middleware('throttle:5,1,customer-forgot-password');
+Route::post('/customer/social-login', [SocialLoginController::class, 'login'])
+    ->middleware('throttle:10,1,customer-social-login');
 
 
 //Route::apiResource('users',[AuthController::class, 'users'])->middleware('auth:sanctum');
@@ -56,10 +60,20 @@ Route::middleware(['auth:sanctum', 'token.type:customer'])->group(function () {
     Route::post('/invoice-list',[InvoiceController::class, 'getCustomerInvoicesApi'])->middleware('customer.scope');
     Route::post('/pay-invoice',[InvoiceController::class, 'payInvoiceApi']);
     Route::post('/verify-payment',[InvoiceController::class, 'verifyPaymentApi']);
-    Route::post('/order-list',[OrderController::class, 'getCustomerOrdersApi']);
+    Route::post('/order-list',[OrderController::class, 'getCustomerOrdersApi'])->middleware('customer.scope');
     Route::post('/payment-list',[PaymentController::class, 'getCustomerPaymentsApi'])->middleware('customer.scope');
     Route::post('/move-in-request',[MoveInRequestController::class, 'saveMoveInRequestApi'])->middleware('customer.scope');
-    Route::post('/move-out-request',[MoveInRequestController::class, 'saveMoveInRequestApi'])->middleware('customer.scope');
+    Route::post('/move-out-request',[MoveInRequestController::class, 'saveMoveOutRequestApi'])->middleware('customer.scope');
+
+    //mobile app: session, details, PDFs, move requests
+    Route::post('/logout',[CustomerAppController::class, 'logout']);
+    Route::post('/set-password',[CustomerAppController::class, 'setPassword']);
+    Route::post('/contract-detail',[ContractController::class, 'contractDetailApi']);
+    Route::get('/contract-pdf/{id}',[ContractController::class, 'contractPdfApi'])->whereNumber('id');
+    Route::post('/invoice-detail',[CustomerAppController::class, 'invoiceDetail']);
+    Route::get('/invoice-pdf/{id}',[CustomerAppController::class, 'invoicePdf'])->whereNumber('id');
+    Route::post('/pending-invoices',[CustomerAppController::class, 'pendingInvoices']);
+    Route::post('/move-requests',[CustomerAppController::class, 'moveRequests']);
 
     //estimate document upload (mobile app)
     Route::post('/estimate-list',[EstimateController::class, 'getCustomerEstimatesApi']);

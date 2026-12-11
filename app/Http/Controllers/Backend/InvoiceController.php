@@ -230,7 +230,10 @@ class InvoiceController extends Controller
 
     public function getCustomerInvoicesApi(Request $request)
     {
-        return $this->invoice->getCustomerInvoicesApi($request->customer_id);
+        // Optional filter for the app tabs: all (default), unpaid, paid.
+        $status = in_array($request->input('status'), ['unpaid', 'paid'], true) ? $request->input('status') : null;
+
+        return $this->invoice->getCustomerInvoicesApi($request->customer_id, $status);
     }
 
     /**

@@ -235,7 +235,7 @@ class InvoiceClass implements InvoiceInterface {
 
         return $invoices;
     }
-    public function getCustomerInvoicesApi($customerid)
+    public function getCustomerInvoicesApi($customerid, $status = null)
     {
         try {
             $invoices = Invoice::with(array_merge([
@@ -256,10 +256,22 @@ class InvoiceClass implements InvoiceInterface {
                 $invoice->setAttribute('months_overdue', $invoice->monthsOverdue());
                 $invoice->setAttribute('paid_amount', $invoice->paidAmount());
                 $invoice->setAttribute('balance_amount', $invoice->balanceAmount());
+                $invoice->setAttribute('vat_amount', $invoice->vatAmount());
+                $invoice->setAttribute('currency', \App\Services\CustomerApp\CustomerAppService::CURRENCY);
             });
+
+            // Counts for the All / Unpaid / Paid tabs, before any filter.
+            $counts = app(\App\Services\CustomerApp\CustomerAppService::class)->invoiceCounts($invoices);
+
+            if ($status === 'unpaid') {
+                $invoices = $invoices->filter(fn ($invoice) => $invoice->balanceAmount() > 0)->values();
+            } elseif ($status === 'paid') {
+                $invoices = $invoices->filter(fn ($invoice) => $invoice->balanceAmount() <= 0)->values();
+            }
 
             return response()->json([
                 'Invoices' => $invoices,
+                'counts' => $counts,
                 'status' => true,
                 'message' => 'Customer Invoices',
             ], 200);
