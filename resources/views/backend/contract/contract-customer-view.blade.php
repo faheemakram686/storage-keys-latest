@@ -296,7 +296,7 @@
                     @endif
                     <form method="POST" action="{{ url('sign-contract') }}" id="ContractSignForm">
                         @csrf
-                        <input type="hidden" name="id" id="contract_id" value="{{$contract->id}}">
+                        <input type="hidden" name="id" id="contract_id" value="{{ hashid_encode((int) $contract->id) }}">
                         <div class="col-md-12">
                             <label class="" for="">Signature:</label>
                             <br/>

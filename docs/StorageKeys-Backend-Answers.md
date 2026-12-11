@@ -549,7 +549,7 @@ Tokens do not expire on a timer. They stop working only on logout or account del
 | Style | Endpoints |
 |---|---|
 | **401** + `errors` (old) | `customer/register`, `customer/verify-otp`, `customer/resend-otp`, `customer/login`, `customer/forgot-password`, `update-profile`, `reset-password`, `move-in-request`, `move-out-request` |
-| **422** + `errors` (new) | Everything else: `set-password`, `contract-detail`, `invoice-detail`, `pending-invoices`, `move-requests`, `move-request/cancel`, `delete-account`, every `booking/*` endpoint, `customer/social-login`. (The estimate endpoints send 422 with only a `message`, no `errors`.) |
+| **422** + `errors` (new) | Everything else: `sign-contract`, `set-password`, `contract-detail`, `invoice-detail`, `pending-invoices`, `move-requests`, `move-request/cancel`, `delete-account`, every `booking/*` endpoint, `customer/social-login`. (The estimate endpoints send 422 with only a `message`, no `errors`.) |
 
 Both styles use the same body:
 
@@ -563,7 +563,7 @@ Both styles use the same body:
 3. If the body has `error_code`, handle that case (see the codes below).
 4. Otherwise, show `message`.
 
-**Error codes you may see**: `PASSWORD_ALREADY_SET`, `PASSWORD_NOT_SET`, `PENDING_INVOICES`, `ALREADY_CANCELLED`, `MOVE_COMPLETED`, `INVALID_SOCIAL_TOKEN`, `ACCOUNT_DISABLED`, and the booking codes in the booking document.
+**Error codes you may see**: `PASSWORD_ALREADY_SET`, `PASSWORD_NOT_SET`, `PENDING_INVOICES`, `ALREADY_CANCELLED`, `MOVE_COMPLETED`, `ALREADY_SIGNED` (sign-contract on a signed contract, 409), `INVALID_SOCIAL_TOKEN`, `ACCOUNT_DISABLED`, and the booking codes in the booking document.
 
 **Rate limits** (per user, or per IP before login):
 

@@ -240,9 +240,28 @@ class ContractController extends Controller
         return $html;
     }
 
+    /**
+     * Website signing from the contract-to-customer page. The page is public,
+     * so the contract is named by its hashid (a plain id is refused) and a
+     * contract that is already signed cannot be signed again.
+     */
     public function signContract(Request $request)
     {
-        $res = $this->contract->signContact($request);
+        $contractId = hashid_decode((string) $request->input('id', ''));
+        $contract = $contractId ? Contract::where('id', $contractId)->where('is_deleted', 0)->first() : null;
+
+        if (!$contract) {
+            return response()->json(['errors' => 'Contract not found.'], 200);
+        }
+        if ((int) $contract->getRawOriginal('is_signed') === 1) {
+            return response()->json(['errors' => 'This contract is already signed.'], 200);
+        }
+
+        $signRequest = new Request(['id' => $contract->id, 'signed' => $request->input('signed')]);
+        if (!$this->contract->signContact($signRequest)) {
+            return response()->json(['errors' => 'Please draw your signature again and save.'], 200);
+        }
+
         return response()->json(['success' => 'Contract signed successfully'], 200);
     }
 
@@ -276,6 +295,14 @@ class ContractController extends Controller
                 ], 403);
             }
 
+            if ((int) Contract::where('id', $request->contract_id)->toBase()->value('is_signed') === 1) {
+                return response()->json([
+                    'status' => false,
+                    'message' => 'This contract is already signed.',
+                    'error_code' => 'ALREADY_SIGNED',
+                ], 409);
+            }
+
             // Use the same signing logic as website
             $signRequest = new Request([
                 'id' => $request->contract_id,
@@ -290,12 +317,14 @@ class ContractController extends Controller
                     'message' => 'Contract signed successfully',
                     'contract_id' => $request->contract_id
                 ], 200);
-            } else {
-                return response()->json([
-                    'status' => false,
-                    'message' => 'Failed to sign contract'
-                ], 500);
             }
+
+            // The signature was not a PNG or JPEG image (up to 2 MB) sent as a base64 data URL.
+            return response()->json([
+                'status' => false,
+                'message' => 'validation error',
+                'errors' => ['signed' => ['The signature must be a PNG or JPEG image (data:image/png;base64,…), up to 2 MB.']],
+            ], 422);
 
         } catch (\Illuminate\Validation\ValidationException $e) {
             return response()->json([

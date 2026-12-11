@@ -18,6 +18,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Http\UploadedFile;
 use Tests\CreatesApplication;
 
 /**
@@ -678,6 +680,191 @@ class CustomerAppApiTest extends BaseTestCase
     }
 
     // --------------------------------------------------------------- helpers
+
+    // --------------------------------------------------- endpoints added to the test pass
+
+    /** @test */
+    public function delete_account_reasons_lists_keys_and_labels()
+    {
+        [, $contact] = $this->makeCustomer();
+
+        $this->asCustomer($contact)->getJson('/customer-api/delete-account-reasons')
+            ->assertOk()
+            ->assertJsonPath('status', true)
+            ->assertJsonStructure(['data' => [['key', 'label']]]);
+    }
+
+    /** @test */
+    public function resend_otp_waits_a_minute_then_sends_a_new_code()
+    {
+        Mail::fake();
+        $token = $this->postJson('/customer-api/customer/register', [
+            'first_name' => 'Omar',
+            'last_name' => 'Ali',
+            'email' => $this->stamp . 'otp@example.test',
+            'password' => 'secret123',
+            'password_confirmation' => 'secret123',
+        ])->assertOk()->json('verification_token');
+
+        $this->postJson('/customer-api/customer/resend-otp', ['verification_token' => $token])
+            ->assertStatus(429);
+
+        $this->travel(2)->minutes();
+        $this->postJson('/customer-api/customer/resend-otp', ['verification_token' => $token])
+            ->assertOk()->assertJsonPath('status', true);
+        Mail::assertSent(CustomerOtpMail::class, 2);
+
+        $this->postJson('/customer-api/customer/resend-otp', ['verification_token' => 'not-a-real-token'])
+            ->assertStatus(429);
+        $this->postJson('/customer-api/customer/resend-otp', [])
+            ->assertStatus(401)->assertJsonStructure(['errors' => ['verification_token']]);
+    }
+
+    /** @test */
+    public function sign_contract_accepts_a_png_once_and_refuses_other_files()
+    {
+        Storage::fake();
+        [$customer, $contact] = $this->makeCustomer();
+        $contractId = $this->makeContract($customer);
+        $png = 'data:image/png;base64,' . base64_encode($this->tinyPng());
+
+        // A PHP file dressed up as an image is refused and nothing is saved.
+        $this->asCustomer($contact)->postJson('/customer-api/sign-contract', [
+            'contract_id' => $contractId,
+            'signed' => 'data:image/php;base64,' . base64_encode('<?php echo 1; ?>'),
+        ])->assertStatus(422)->assertJsonStructure(['errors' => ['signed']]);
+        $this->assertSame([], Storage::allFiles());
+
+        // The image type comes from the bytes: a real PNG labelled "php" is saved as .png.
+        $this->postJson('/customer-api/sign-contract', [
+            'contract_id' => $contractId,
+            'signed' => 'data:image/php;base64,' . base64_encode($this->tinyPng()),
+        ])->assertOk()->assertJsonPath('status', true);
+        $saved = Storage::allFiles('public/uploads/contract_sign_images');
+        $this->assertCount(1, $saved);
+        $this->assertStringEndsWith('.png', $saved[0]);
+
+        $this->postJson('/customer-api/sign-contract', ['contract_id' => $contractId, 'signed' => $png])
+            ->assertStatus(409)->assertJsonPath('error_code', 'ALREADY_SIGNED');
+
+        // Another customer's contract.
+        [$other] = $this->makeCustomer();
+        $this->postJson('/customer-api/sign-contract', ['contract_id' => $this->makeContract($other), 'signed' => $png])
+            ->assertStatus(403);
+    }
+
+    /** @test */
+    public function website_signing_needs_the_hashid_and_a_real_image()
+    {
+        Storage::fake();
+        [$customer] = $this->makeCustomer();
+        $contractId = $this->makeContract($customer);
+        $png = 'data:image/png;base64,' . base64_encode($this->tinyPng());
+
+        $this->post('/sign-contract', ['id' => $contractId, 'signed' => $png])
+            ->assertOk()->assertJsonPath('errors', 'Contract not found.');
+        $this->post('/sign-contract', ['id' => hashid_encode($contractId), 'signed' => 'data:image/php;base64,' . base64_encode('<?php ?>')])
+            ->assertOk()->assertJsonMissingPath('success');
+        $this->assertSame(0, (int) DB::table('contracts')->where('id', $contractId)->value('is_signed'));
+
+        $this->post('/sign-contract', ['id' => hashid_encode($contractId), 'signed' => $png])
+            ->assertOk()->assertJsonPath('success', 'Contract signed successfully');
+        $this->assertSame(1, (int) DB::table('contracts')->where('id', $contractId)->value('is_signed'));
+
+        $this->post('/sign-contract', ['id' => hashid_encode($contractId), 'signed' => $png])
+            ->assertOk()->assertJsonPath('errors', 'This contract is already signed.');
+    }
+
+    /** @test */
+    public function estimate_endpoints_list_documents_and_accept_only_safe_files()
+    {
+        Storage::fake();
+        [$customer, $contact] = $this->makeCustomer();
+        $docId = $this->insertRow('require_documents', ['title' => 'Emirates ID', 'is_deleted' => 0, 'status' => 1]);
+        $estimateId = $this->insertRow('estimates', [
+            'customer_id' => $customer->id,
+            'status' => 3,
+            'is_deleted' => 0,
+            'require_documents' => (string) $docId,
+        ]);
+
+        $this->asCustomer($contact)->postJson('/customer-api/estimate-list')
+            ->assertOk()->assertJsonPath('data.0.id', $estimateId);
+
+        $this->postJson('/customer-api/estimate-required-documents', ['estimate_id' => $estimateId])
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $docId)
+            ->assertJsonPath('data.0.uploaded', false);
+        $this->postJson('/customer-api/estimate-required-documents', [])->assertStatus(422);
+
+        // A PHP script is refused, whatever its name.
+        $script = UploadedFile::fake()->createWithContent('id.php', '<?php echo 1; ?>');
+        $this->post('/customer-api/upload-estimate-documents', [
+            'estimate_id' => $estimateId, 'id' => [$docId], 'files' => [$script],
+        ], ['Accept' => 'application/json'])->assertStatus(422);
+        $this->assertSame([], Storage::allFiles());
+
+        $pdf = UploadedFile::fake()->createWithContent('id.pdf', "%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
+        $this->post('/customer-api/upload-estimate-documents', [
+            'estimate_id' => $estimateId, 'id' => [$docId], 'files' => [$pdf],
+        ], ['Accept' => 'application/json'])->assertOk()->assertJsonPath('status', true);
+        $saved = Storage::allFiles('public/files');
+        $this->assertCount(1, $saved);
+        $this->assertStringEndsWith('.pdf', $saved[0]);
+
+        $this->postJson('/customer-api/estimate-required-documents', ['estimate_id' => $estimateId])
+            ->assertJsonPath('data.0.uploaded', true);
+
+        // Another customer's estimate.
+        [, $other] = $this->makeCustomer();
+        $this->app['auth']->forgetGuards();
+        $this->flushHeaders();
+        $this->asCustomer($other)->postJson('/customer-api/estimate-required-documents', ['estimate_id' => $estimateId])
+            ->assertStatus(404);
+    }
+
+    /** @test */
+    public function pay_invoice_starts_a_payment_for_the_balance_of_own_invoice_only()
+    {
+        Config::set('services.ngenius.base_url', 'https://api-gateway.sandbox.ngenius-payments.com');
+        Config::set('services.ngenius.outlet_reference', 'outlet-test');
+        Config::set('services.ngenius.api_key', 'dGVzdA==');
+        Config::set('services.ngenius.auth_url', 'https://api-gateway.sandbox.ngenius-payments.com/identity/auth/access-token');
+        Http::fake(function ($request) {
+            if (str_contains($request->url(), 'access-token')) {
+                return Http::response(['access_token' => 'test-token', 'expires_in' => 300], 200);
+            }
+
+            return Http::response([
+                'reference' => 'ord-' . $this->stamp,
+                '_links' => ['payment' => ['href' => 'https://paypage.sandbox.ngenius-payments.com/?code=abc']],
+            ], 200);
+        });
+
+        [$customer, $contact] = $this->makeCustomer();
+        $invoice = $this->makeInvoice($customer, 735);
+        $this->pay($invoice, 235);
+
+        $this->asCustomer($contact)->postJson('/customer-api/pay-invoice', ['invoice_id' => $invoice->id])
+            ->assertOk()
+            ->assertJsonPath('status', true)
+            ->assertJsonPath('payment_url', 'https://paypage.sandbox.ngenius-payments.com/?code=abc')
+            ->assertJsonPath('amount', 500);
+
+        $paid = $this->makeInvoice($customer, 100);
+        $this->pay($paid, 100);
+        $this->postJson('/customer-api/pay-invoice', ['invoice_id' => $paid->id])->assertStatus(422);
+
+        [$other] = $this->makeCustomer();
+        $this->postJson('/customer-api/pay-invoice', ['invoice_id' => $this->makeInvoice($other, 50)->id])
+            ->assertStatus(404);
+        $this->postJson('/customer-api/pay-invoice', [])->assertStatus(422);
+    }
+
+    private function tinyPng(): string
+    {
+        return base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==');
+    }
 
     private function makeEcKey(): string
     {

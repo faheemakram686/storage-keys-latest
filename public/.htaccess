@@ -23,6 +23,9 @@
     RewriteCond %{REQUEST_URI} (.+)/$
     RewriteRule ^ %1 [L,R=301]
 
+    # Uploaded files live under storage/ and uploads/. Never run a script from there.
+    RewriteRule ^(storage|uploads)/.*\.(php[0-9]?|phtml|phar|pht|phps|cgi|pl|py|sh|asp|aspx|jsp)$ - [F,L,NC]
+
     # Sitemap is built by Laravel from pages and published blogs.
     # Do not serve a leftover public/sitemap.xml ahead of that route.
     RewriteRule ^sitemap\.xml$ index.php [L]

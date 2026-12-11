@@ -322,6 +322,33 @@ class EstimateController extends Controller
      * that are still configured on the estimate and not already uploaded,
      * and stores each file as an estimate attachment.
      */
+    /** Largest estimate document accepted, in bytes (10 MB). */
+    private const DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
+
+    /** File types a customer may upload for an estimate, keyed by the type read from the file's content. */
+    private const DOCUMENT_EXTENSIONS = [
+        'pdf' => 'pdf',
+        'jpg' => 'jpg', 'jpeg' => 'jpg', 'png' => 'png', 'gif' => 'gif', 'webp' => 'webp',
+        'heic' => 'heic', 'heif' => 'heif',
+        'doc' => 'doc', 'docx' => 'docx',
+    ];
+
+    /** The extension to save the file with, or null when its content is not an allowed type or it is too big. */
+    private static function allowedDocumentExtension(\Illuminate\Http\UploadedFile $file): ?string
+    {
+        if ($file->getSize() === false || $file->getSize() > self::DOCUMENT_MAX_BYTES) {
+            return null;
+        }
+
+        // Some servers read a .docx as "zip" or a .heic as "bin". The name is
+        // used only when it is also an allowed type, so the saved extension is
+        // always one from the list and the file can never run as a script.
+        $guessed = strtolower((string) $file->guessExtension());
+        $named = strtolower((string) $file->getClientOriginalExtension());
+
+        return self::DOCUMENT_EXTENSIONS[$guessed] ?? self::DOCUMENT_EXTENSIONS[$named] ?? null;
+    }
+
     private function storeEstimateDocuments(Request $request, $customerId = null)
     {
         $estimateId = $request->input('estimate_id');
@@ -407,9 +434,20 @@ class EstimateController extends Controller
             return ['status' => true, 'message' => 'All required documents have already been uploaded.'];
         }
 
+        // Files land in the public storage folder, so the type comes from the
+        // file's content (never from its name) and must be a document or image.
+        $extensions = [];
+        foreach ($toStore as $docId => $file) {
+            $extension = self::allowedDocumentExtension($file);
+            if ($extension === null) {
+                return ['status' => false, 'code' => 422, 'message' => 'Please upload PDF, image (JPG, PNG, WEBP, HEIC) or Word files, up to 10 MB each.'];
+            }
+            $extensions[$docId] = $extension;
+        }
+
         foreach ($toStore as $docId => $file) {
             $uniqueid = uniqid();
-            $extension = $file->getClientOriginalExtension();
+            $extension = $extensions[$docId];
             $name = Carbon::now()->format('Ymd') . '_' . $uniqueid . '.' . $extension;
             $path = $file->storeAs('public/files', $name);
 

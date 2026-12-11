@@ -203,12 +203,17 @@ class ContractClass implements ContractInterface {
 
     public function signContact($request)
     {
-        $image_parts = explode(";base64,", $request->signed);
+        $image_parts = explode(";base64,", (string) $request->signed);
 
         if (count($image_parts) === 2) {
-            $image_type_aux = explode("image/", $image_parts[0]);
-            $image_type = $image_type_aux[1] ?? 'png'; // default to png if missing
-            $image_base64 = base64_decode($image_parts[1]);
+            $image_base64 = base64_decode($image_parts[1], true);
+
+            // The file type comes from the image bytes, never from the data URL
+            // text, so only a real PNG or JPEG can be saved in the public folder.
+            $image_type = self::signatureImageType($image_base64);
+            if ($image_type === null) {
+                return null;
+            }
 
             $image_name = uniqid() . '.' . $image_type;
             $path = 'public/uploads/contract_sign_images/' . $image_name;
@@ -227,6 +232,31 @@ class ContractClass implements ContractInterface {
 
         }
 
+    }
+
+    /** Largest signature image accepted, in bytes (2 MB). */
+    public const SIGNATURE_MAX_BYTES = 2 * 1024 * 1024;
+
+    /** "png" or "jpg" when the bytes are a real PNG or JPEG image within the size limit, otherwise null. */
+    public static function signatureImageType($bytes): ?string
+    {
+        if (!is_string($bytes) || $bytes === '' || strlen($bytes) > self::SIGNATURE_MAX_BYTES) {
+            return null;
+        }
+
+        $info = @getimagesizefromstring($bytes);
+        if (!$info) {
+            return null;
+        }
+
+        switch ($info[2] ?? null) {
+            case IMAGETYPE_PNG:
+                return 'png';
+            case IMAGETYPE_JPEG:
+                return 'jpg';
+            default:
+                return null;
+        }
     }
 
     public function updateContract($request)
