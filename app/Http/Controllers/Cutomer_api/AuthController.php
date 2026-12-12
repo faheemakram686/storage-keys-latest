@@ -21,12 +21,16 @@ use App\Http\Controllers\Controller;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\Validator;
 
 class AuthController extends Controller
 {
+    private const OTP_EMAIL_FAILED_MESSAGE = 'We could not send your verification code right now. Please try again in a few minutes.';
+    private const GENERIC_ERROR_MESSAGE = 'Something went wrong. Please try again in a few minutes.';
+
     private $otpService;
 
     public function __construct(CustomerOtpService $otpService)
@@ -214,8 +218,17 @@ class AuthController extends Controller
             
             // Send OTP email
             $customerName = trim($firstName . ' ' . $lastName);
-            $this->otpService->sendOtp($data['email'], $result['otp'], $customerName);
-            
+            if (!$this->otpService->trySendOtp($data['email'], $result['otp'], $customerName)) {
+                // No code was sent, so drop the pending row and let the customer start again.
+                $this->otpService->deletePendingRegistration($result['verification_token']);
+
+                return response()->json([
+                    'status' => false,
+                    'message' => self::OTP_EMAIL_FAILED_MESSAGE,
+                    'error_code' => 'EMAIL_SEND_FAILED'
+                ], 503);
+            }
+
             // Mask email for response
             $maskedEmail = $this->otpService->maskEmail($data['email']);
 
@@ -226,11 +239,13 @@ class AuthController extends Controller
                 'expires_in' => 60,
                 'message' => 'OTP has been sent to your email address.'
             ], 200);
-        
+
         } catch (\Throwable $th) {
+            Log::error('Customer app registration failed', ['exception' => $th]);
+
             return response()->json([
                 'status' => false,
-                'message' => $th->getMessage()
+                'message' => self::GENERIC_ERROR_MESSAGE
             ], 500);
         }
 
@@ -670,9 +685,11 @@ class AuthController extends Controller
             ], 200);
 
         } catch (\Throwable $th) {
+            Log::error('Customer app OTP verification failed', ['exception' => $th]);
+
             return response()->json([
                 'status' => false,
-                'message' => $th->getMessage()
+                'message' => self::GENERIC_ERROR_MESSAGE
             ], 500);
         }
     }
@@ -717,7 +734,13 @@ class AuthController extends Controller
             }
 
             // Send new OTP email
-            $this->otpService->sendOtp($result['email'], $result['otp'], $result['customer_name']);
+            if (!$this->otpService->trySendOtp($result['email'], $result['otp'], $result['customer_name'])) {
+                return response()->json([
+                    'status' => false,
+                    'message' => self::OTP_EMAIL_FAILED_MESSAGE,
+                    'error_code' => 'EMAIL_SEND_FAILED'
+                ], 503);
+            }
 
             return response()->json([
                 'status' => true,
@@ -726,9 +749,11 @@ class AuthController extends Controller
             ], 200);
 
         } catch (\Throwable $th) {
+            Log::error('Customer app OTP resend failed', ['exception' => $th]);
+
             return response()->json([
                 'status' => false,
-                'message' => $th->getMessage()
+                'message' => self::GENERIC_ERROR_MESSAGE
             ], 500);
         }
     }

@@ -6,6 +6,7 @@ use App\Mail\Contact\CustomerOtpMail;
 use App\Models\PendingCustomerRegistration;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
@@ -56,6 +57,28 @@ class CustomerOtpService
     public function sendOtp(string $email, string $otp, string $customerName): void
     {
         Mail::to($email)->send(new CustomerOtpMail($customerName, $otp, 1));
+    }
+
+    /**
+     * Send the OTP email without throwing. Mail errors are logged for us,
+     * never shown to the customer, because they can include the mailbox
+     * name and the mail server's reply.
+     *
+     * @return bool true if the email was handed to the mail server
+     */
+    public function trySendOtp(string $email, string $otp, string $customerName): bool
+    {
+        try {
+            $this->sendOtp($email, $otp, $customerName);
+            return true;
+        } catch (\Throwable $e) {
+            Log::error('Customer OTP email could not be sent', [
+                'email' => $this->maskEmail($email),
+                'exception' => get_class($e),
+                'message' => $e->getMessage(),
+            ]);
+            return false;
+        }
     }
 
     /**

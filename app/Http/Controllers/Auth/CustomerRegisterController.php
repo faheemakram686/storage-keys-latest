@@ -7,15 +7,17 @@ use App\Models\Contact;
 use App\Models\Customer;
 use App\Repo\Interfaces\CustomerInterface;
 use App\Services\Auth\CustomerOtpService;
-use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 class CustomerRegisterController extends Controller
 {
+    private const EMAIL_FAILED_MESSAGE = 'We could not send your verification code right now. Please try again in a few minutes.';
+    private const GENERIC_ERROR_MESSAGE = 'Something went wrong. Please try again in a few minutes.';
 
     private $customer;
     private $otpService;
@@ -53,8 +55,14 @@ class CustomerRegisterController extends Controller
             
             // Send OTP email
             $customerName = trim($validated['first_name'] . ' ' . $validated['last_name']);
-            $this->otpService->sendOtp($validated['email'], $result['otp'], $customerName);
-            
+            if (!$this->otpService->trySendOtp($validated['email'], $result['otp'], $customerName)) {
+                // No code was sent, so drop the pending row and let the customer start again.
+                $this->otpService->deletePendingRegistration($result['verification_token']);
+
+                return redirect()->back()->withInput($request->except('password', 'password_confirmation'))
+                    ->with('error', self::EMAIL_FAILED_MESSAGE);
+            }
+
             // Store verification token in session
             session(['customer_verification_token' => $result['verification_token']]);
             session(['customer_email' => $validated['email']]);
@@ -65,11 +73,11 @@ class CustomerRegisterController extends Controller
         } catch (ValidationException $e) {
             return redirect()->back()->withErrors($e->validator)->withInput();
 
-        } catch (QueryException $e) {
-            return redirect()->back()->with('error', 'Database Error: ' . $e->getMessage());
+        } catch (\Throwable $e) {
+            Log::error('Customer registration failed', ['exception' => $e]);
 
-        } catch (\Exception $e) {
-            return redirect()->back()->with('error', 'Unexpected Error: ' . $e->getMessage());
+            return redirect()->back()->withInput($request->except('password', 'password_confirmation'))
+                ->with('error', self::GENERIC_ERROR_MESSAGE);
         }
 
     }
@@ -161,8 +169,10 @@ class CustomerRegisterController extends Controller
         } catch (ValidationException $e) {
             return redirect()->back()->withErrors($e->validator)->withInput();
 
-        } catch (\Exception $e) {
-            return redirect()->back()->with('error', 'Error: ' . $e->getMessage());
+        } catch (\Throwable $e) {
+            Log::error('Customer OTP verification failed', ['exception' => $e]);
+
+            return redirect()->back()->with('error', self::GENERIC_ERROR_MESSAGE);
         }
     }
 
@@ -213,7 +223,12 @@ class CustomerRegisterController extends Controller
             \Log::info('Resend OTP - Sending email', ['email' => $result['email']]);
 
             // Send new OTP email
-            $this->otpService->sendOtp($result['email'], $result['otp'], $result['customer_name']);
+            if (!$this->otpService->trySendOtp($result['email'], $result['otp'], $result['customer_name'])) {
+                return response()->json([
+                    'success' => false,
+                    'message' => self::EMAIL_FAILED_MESSAGE
+                ], 503);
+            }
 
             \Log::info('Resend OTP - Success');
 
@@ -231,7 +246,7 @@ class CustomerRegisterController extends Controller
             
             return response()->json([
                 'success' => false,
-                'message' => 'Error: ' . $e->getMessage()
+                'message' => self::GENERIC_ERROR_MESSAGE
             ], 500);
         }
     }

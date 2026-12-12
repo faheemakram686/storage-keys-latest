@@ -19,7 +19,7 @@
 <script>
 import ModalMixin from "../../../../../common/Mixin/Global/ModalMixin";
 import {urlGenerator} from "../../../../../common/Helper/AxiosHelper";
-import {PAYSLIP} from "../../../Config/ApiUrl";
+import {PAYSLIP} from "../../../../Config/ApiUrl";
 
 export default {
     name: "PayslipViewModal",
