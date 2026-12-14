@@ -2053,16 +2053,9 @@
                 "config"
               ]
             },
-            "description": "Prices, VAT, extras, billing frequencies, documents, payment methods, terms.",
+            "description": "No token needed (guest booking form). Prices, VAT, extras, billing frequencies, documents, payment methods, terms.",
             "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token}}",
-                  "type": "string"
-                }
-              ]
+              "type": "noauth"
             }
           }
         },
@@ -2087,16 +2080,9 @@
                 "warehouses"
               ]
             },
-            "description": "",
+            "description": "No token needed.",
             "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token}}",
-                  "type": "string"
-                }
-              ]
+              "type": "noauth"
             }
           }
         },
@@ -2129,16 +2115,9 @@
                 }
               ]
             },
-            "description": "",
+            "description": "No token needed.",
             "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token}}",
-                  "type": "string"
-                }
-              ]
+              "type": "noauth"
             }
           }
         },
@@ -2175,16 +2154,9 @@
                 }
               ]
             },
-            "description": "type = unit or locker. Unavailable units come back with available: false.",
+            "description": "No token needed. type = unit or locker. Unavailable units come back with available: false.",
             "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token}}",
-                  "type": "string"
-                }
-              ]
+              "type": "noauth"
             }
           }
         },
@@ -2213,16 +2185,9 @@
                 "quote"
               ]
             },
-            "description": "Creates nothing. extras = keys from config.extras.",
+            "description": "No token needed. Creates nothing. extras = keys from config.extras.",
             "auth": {
-              "type": "bearer",
-              "bearer": [
-                {
-                  "key": "token",
-                  "value": "{{token}}",
-                  "type": "string"
-                }
-              ]
+              "type": "noauth"
             },
             "body": {
               "mode": "raw",

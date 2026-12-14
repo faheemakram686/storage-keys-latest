@@ -148,6 +148,50 @@ class BookingApiTest extends BaseTestCase
         $this->assertTrue($units[$this->w['u2']]['available']);
     }
 
+    // ------------------------------------------------------------------ guest
+
+    /** @test */
+    public function a_guest_can_fill_the_booking_form_and_books_after_signing_in()
+    {
+        $this->flushHeaders();
+        $this->app['auth']->forgetGuards();
+        $warehouse = $this->w['warehouse'];
+
+        // Before sign-in: settings, warehouses, floors, units and the price, with no token.
+        $config = $this->getJson('/customer-api/booking/config')->assertOk();
+        $config->assertJsonPath('currency', 'AED')->assertJsonPath('payment_methods', ['card']);
+        $this->assertNotSame('none', $config->json('terms.version'));
+
+        $this->assertNotNull(collect($this->getJson('/customer-api/booking/warehouses')->assertOk()->json('data'))
+            ->firstWhere('id', $warehouse));
+        $this->getJson("/customer-api/booking/warehouses/{$warehouse}/floors?type=unit")
+            ->assertOk()->assertJsonPath('data.0.key', (string) $this->w['level']);
+        $this->assertCount(3, $this->getJson("/customer-api/booking/warehouses/{$warehouse}/units?type=unit")
+            ->assertOk()->json('data'));
+
+        $payload = $this->unitPayload([$this->w['u1'], $this->w['u2']], 75);
+        $this->postJson('/customer-api/booking/quote', $payload)
+            ->assertOk()->assertJsonPath('total', 8688.75);
+
+        // A bad or revoked token on these screens is treated as a guest, not refused.
+        $this->withToken('1|not-a-real-token')->getJson('/customer-api/booking/config')->assertOk();
+        $this->flushHeaders();
+        $this->app['auth']->forgetGuards();
+
+        // Holding units and every later step still need the customer's token.
+        $this->postJson('/customer-api/booking', $payload)->assertStatus(401);
+        $this->getJson('/customer-api/booking')->assertStatus(401);
+
+        // After sign-in the app sends the same selection.
+        [, $contact] = $this->makeCustomer();
+        $this->asCustomer($contact)->postJson('/customer-api/booking', $payload)
+            ->assertStatus(201)->assertJsonPath('status', 'draft');
+
+        // A signed-in customer still gets the config, with their name in the terms.
+        $this->asCustomer($contact)->getJson('/customer-api/booking/config')
+            ->assertOk()->assertJsonPath('currency', 'AED');
+    }
+
     // ------------------------------------------------------------------ quote
 
     /** @test */

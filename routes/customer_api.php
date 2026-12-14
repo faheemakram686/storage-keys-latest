@@ -41,6 +41,17 @@ Route::post('/customer/forgot-password', [AuthController::class, 'forgotPassword
 Route::post('/customer/social-login', [SocialLoginController::class, 'login'])
     ->middleware('throttle:10,1,customer-social-login');
 
+// Booking form before sign-in: a guest picks a warehouse, units, term and
+// extras and sees the price. Creating the booking (POST /booking) and every
+// later step still need the customer's token.
+Route::prefix('booking')->middleware('throttle:60,1,customer-booking-public')->group(function () {
+    Route::get('/config', [BookingController::class, 'config']);
+    Route::get('/warehouses', [BookingController::class, 'warehouses']);
+    Route::get('/warehouses/{id}/floors', [BookingController::class, 'floors'])->whereNumber('id');
+    Route::get('/warehouses/{id}/units', [BookingController::class, 'units'])->whereNumber('id');
+    Route::post('/quote', [BookingController::class, 'quote']);
+});
+
 
 //Route::apiResource('users',[AuthController::class, 'users'])->middleware('auth:sanctum');
 
@@ -84,12 +95,8 @@ Route::middleware(['auth:sanctum', 'token.type:customer'])->group(function () {
     Route::post('/reset-password',[CustomerHomeController::class, 'resetPassword'])->middleware('auth:sanctum');
 
     //booking a unit or locker in the app
+    // config, warehouses, floors, units and quote are public (see above the group).
     Route::prefix('booking')->middleware('throttle:60,1,customer-booking')->group(function () {
-        Route::get('/config', [BookingController::class, 'config']);
-        Route::get('/warehouses', [BookingController::class, 'warehouses']);
-        Route::get('/warehouses/{id}/floors', [BookingController::class, 'floors'])->whereNumber('id');
-        Route::get('/warehouses/{id}/units', [BookingController::class, 'units'])->whereNumber('id');
-        Route::post('/quote', [BookingController::class, 'quote']);
         Route::get('/', [BookingController::class, 'index']);
         Route::post('/', [BookingController::class, 'store'])->middleware('throttle:10,1,customer-booking-create');
         Route::get('/{id}', [BookingController::class, 'show'])->whereNumber('id');

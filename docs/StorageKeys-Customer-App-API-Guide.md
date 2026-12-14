@@ -1,6 +1,6 @@
 # StorageKeys Customer App — Complete API Guide
 
-For the mobile app developer · Version 1.3 · 11 December 2026
+For the mobile app developer · Version 1.4 · 14 December 2026
 
 This guide covers every backend API the StorageKeys customer app needs: sign up, sign in (email, phone, Google, Apple), home, contracts, invoices, payments (N-Genius), orders, profile, move-in / move-out, booking a unit or locker inside the app (section 14, new in v1.1) and account deletion. All examples are real responses from the server, shortened where marked with `…`. Section 19 is a checklist for handling responses, error codes and empty (`null`) fields in the app.
 
@@ -19,7 +19,7 @@ This guide covers every backend API the StorageKeys customer app needs: sign up,
 - [11. Orders](#11-orders)
 - [12. Move in / move out](#12-move-in--move-out)
 - [13. Book a unit (public API)](#13-book-a-unit-public-api)
-- [14. Book in the app (signed in)](#14-book-in-the-app-signed-in)
+- [14. Book in the app (guest form, then sign in)](#14-book-in-the-app-guest-form-then-sign-in)
 - [15. Estimates and documents](#15-estimates-and-documents)
 - [16. Delete account](#16-delete-account)
 - [17. Field values reference](#17-field-values-reference)
@@ -32,7 +32,7 @@ This guide covers every backend API the StorageKeys customer app needs: sign up,
 | --- | --- |
 | Customer API base URL | `https://storagekeys.com/customer-api` |
 | Booking API base URL (public) | `https://storagekeys.com/api/website` (section 13) |
-| Headers on every request | `Accept: application/json` and `Content-Type: application/json`. File uploads use `multipart/form-data`. |
+| Headers on every request | `Accept: application/json` and `Content-Type: application/json` File uploads use `multipart/form-data`. |
 | Signed-in requests | `Authorization: Bearer <token>` |
 | Currency | AED for every amount. Amounts are numbers, for example `735` or `"735.00"`. |
 | Dates | `YYYY-MM-DD`, for example `2026-06-18` |
@@ -117,6 +117,8 @@ Sign up is two steps. The server emails a 4-digit code; the account is created o
   "message": "OTP has been sent to your email address."
 }
 ```
+
+If the code email cannot be sent, the server answers **HTTP 503** with `error_code: "EMAIL_SEND_FAILED"` (also on resend-otp): show the message and let the user try again later.
 
 Keep `verification_token` for the next step. The code expires after `expires_in` seconds (60). Limit: 5 requests per minute.
 
@@ -538,16 +540,19 @@ Guests (not signed in) book through the website's booking API. It needs no token
 
 `reservations` and `inquiries` allow 5 requests per minute. The full field list, with examples, is in the project file `docs/WEBSITE-FORMS-API.md`.
 
-## 14. Book in the app (signed in)
+## 14. Book in the app (guest form, then sign in)
 
-A signed-in customer can book a unit or a locker from the "Need more space?" banner on Home. Every request below uses the Bearer token and starts with `/customer-api/booking`. The customer's name, email and phone come from the token, so the app never sends them.
+A customer can book a unit or a locker from the "Need more space?" banner on Home, or from "Book Your Unit" before signing in. Every request below starts with `/customer-api/booking`. The customer's name, email and phone come from the token, so the app never sends them.
+
+> **Guests can fill the form first.** `GET /booking/config`, `GET /booking/warehouses`, `GET /booking/warehouses/{id}/floors`, `GET /booking/warehouses/{id}/units` and `POST /booking/quote` work **without a token**, so a user who is not signed in can choose a warehouse, units, start date, term and extras and see the price. Keep the selection in the app. When the user taps **Continue / Book now**, show Sign in or Sign up (or Google / Apple), then send the same selection to `POST /booking` with the new token. `POST /booking` and every later step (documents, agreement, sign, pay, list, cancel) need the token and return 401 without it. If a token is sent to the five public endpoints it is fine; an invalid one is treated as a guest.
 
 > **Different response style.** These booking endpoints follow the new format from the booking requirements: the data is the top-level JSON, with no `status` / `message` wrapper. Errors are `{ "message", "code" }`. Form errors are **HTTP 422** with `{ "message", "errors": { "field": ["…"] } }`.
 
 ### Flow
 
 ```
-config → warehouses → floors → units → quote (as often as needed)
+config → warehouses → floors → units → quote (as often as needed)   ← no token needed
+  → sign in / sign up (if not signed in yet)
   → POST /booking (holds the units)  → documents  → agreement  → sign
   → pay (N-Genius page in a WebView) → verify-payment → confirmation
 ```
@@ -908,7 +913,7 @@ Over the limit the server answers **429** with a `Retry-After` header (seconds).
 | `/order-list` | New `order_items`. The list now always uses the signed-in customer; sending `customer_id` is no longer needed. |
 | `/update-profile` | `id` optional; new `company_name`, `city`, `address`; email must not belong to another account |
 | `/move-out-request` | Saved as a real move-out (`type: move_out`); refused with 422 while the contract has unpaid invoices |
-| New in v1.3 | `/move-request/cancel` and `progress` on `/move-requests`. `user.has_password` in login and social-login. `/reset-password`: 409 `PASSWORD_NOT_SET`. `/customer/register`: duplicate phone refused. `/contract-detail`: `signature_url`. `/booking?status=open`. `/sign-contract`: 409 `ALREADY_SIGNED`, 422 for a signature that is not an image. `/upload-estimate-documents`: only PDF, image or Word files. |
+| New in v1.3 | `/move-request/cancel` and `progress` on `/move-requests`. `user.has_password` in login and social-login. `/reset-password`: 409 `PASSWORD_NOT_SET`. `/customer/register`: duplicate phone refused. `/contract-detail`: `signature_url`. `/booking?status=open`. **v1.4:** the booking config, warehouses, floors, units and quote work without a token (guest booking form). `/sign-contract`: 409 `ALREADY_SIGNED`, 422 for a signature that is not an image. `/upload-estimate-documents`: only PDF, image or Word files. |
 | New in v1.2 | `/customer/social-login`: `is_new_user`, 403 `ACCOUNT_DISABLED`. `/customer/login` and `/profile`: `has_password`. `/delete-account`: `confirm` for accounts without a password, `apple_authorization_code`. |
 | New in v1.1 | The 15 in-app booking endpoints under `/booking` (section 14) |
 | New endpoints | `/customer/social-login`, `/set-password`, `/logout`, `/contract-detail`, `/contract-pdf/{id}`, `/invoice-detail`, `/invoice-pdf/{id}`, `/pending-invoices`, `/move-requests` |
@@ -929,6 +934,7 @@ Old endpoints that return form errors as **401**: `customer/register`, `customer
 | Code | HTTP | Endpoint | What to do |
 | --- | --- | --- | --- |
 | `OTP_INVALID` / `OTP_EXPIRED` | 401 | verify-otp | Ask for the code again / offer "Resend code" |
+| `EMAIL_SEND_FAILED` | 503 | register, resend-otp | The code email could not be sent. Show the message and let the user try again in a few minutes |
 | `INVALID_SOCIAL_TOKEN` | 401 | social-login | Ask the user to try again |
 | `ACCOUNT_DISABLED` | 403 | social-login | Show the message; the account is switched off |
 | `SOCIAL_EMAIL_REQUIRED` | 422 | social-login | The provider did not share a verified email |

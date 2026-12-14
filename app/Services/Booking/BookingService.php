@@ -71,7 +71,8 @@ class BookingService
     // Config
     // ------------------------------------------------------------------
 
-    public function config(Contact $contact): array
+    /** Booking settings for the form. $contact is null for a guest who has not signed in yet. */
+    public function config(?Contact $contact): array
     {
         $terms = $this->terms(null, $contact);
 

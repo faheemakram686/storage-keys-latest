@@ -31,7 +31,7 @@ class BookingController extends Controller
 
     public function config(Request $request): JsonResponse
     {
-        return $this->run(fn () => $this->bookings->config($this->contact($request)));
+        return $this->run(fn () => $this->bookings->config($this->optionalContact($request)));
     }
 
     public function warehouses(Request $request): JsonResponse
@@ -197,6 +197,17 @@ class BookingController extends Controller
         }
 
         return $user;
+    }
+
+    /**
+     * The signed-in customer on a public booking endpoint, or null for a guest.
+     * A token is optional there; a staff token or a bad token counts as a guest.
+     */
+    private function optionalContact(Request $request): ?Contact
+    {
+        $user = $request->user() ?? $request->user('sanctum');
+
+        return $user instanceof Contact && $user->customer_id ? $user : null;
     }
 
     private function booking(Request $request, $id): Booking
