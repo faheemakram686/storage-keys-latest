@@ -17,6 +17,16 @@
                             <a href="#" class="btn btn-icon btn-trigger toggle-expand mr-n1" data-target="pageMenu"><em class="icon ni ni-more-v"></em></a>
                             <div class="toggle-expand-content" data-content="pageMenu">
                                 <ul class="nk-block-tools g-3">
+                                    <li>
+                                        {{-- Contracts made by a booking in the customer app, or by staff. --}}
+                                        <div class="form-control-wrap">
+                                            <select class="form-select form-control form-control-sm" id="contractSource" aria-label="Source">
+                                                <option value="all" @selected($source === 'all')>Source: All</option>
+                                                <option value="app" @selected($source === 'app')>Source: App</option>
+                                                <option value="staff" @selected($source === 'staff')>Source: Staff</option>
+                                            </select>
+                                        </div>
+                                    </li>
                                     <li class="nk-block-tools-opt">
                                         <a href="{{route('create-contract')}}" class="btn btn-primary btn-sm" ><em class="icon ni ni-plus"></em><span>Add New Contract</span></a>
                                     </li>
@@ -117,12 +127,18 @@
 
             });
 
+            $('#contractSource').on('change', function() {
+                var source = $(this).val();
+                window.location.href = '{{ url('admin/contract') }}' + (source === 'all' ? '' : '?source=' + source);
+            });
+
             getAllCities();
             function getAllCities() {
 
                 $.ajax({
 
                     url: '{{ url('admin/get-contracts') }}',
+                    data: { source: @json($source) },
                     type: 'get',
                     async: false,
                     dataType: 'json',
@@ -149,7 +165,8 @@
 
                             html += ' <tr class="nk-tb-item odd">'+
                                 ' <td class="nk-tb-col nk-tb-col-tools sorting_1">'+c+'</td>'+
-                                ' <td class="nk-tb-col nk-tb-col-tools"><a href={{url('admin/contract/detail')}}/' + data[i].id + '>'+data[i].subject+'</a></td>'+
+                                ' <td class="nk-tb-col nk-tb-col-tools"><a href={{url('admin/contract/detail')}}/' + data[i].id + '>'+data[i].subject+'</a>'+
+                                    (data[i].app_booking ? ' <span class="badge badge-dim badge-warning" title="Booked in the customer app">APP</span>' : '')+'</td>'+
                                 ' <td class="nk-tb-col nk-tb-col-tools"><a href={{url('admin/customer/profile')}}/' + data[i].customer.id + '>'+data[i].customer.customer_name+'</a></td>'+
                                 ' <td class="nk-tb-col nk-tb-col-tools"><a href={{url('admin/estimate/detail')}}/' + data[i].estimate.id + '>'+estimateId+'-'+storageUnitName+'/'+termLengthTitle+'</a></td>'+
                                 ' <td class="nk-tb-col nk-tb-col-tools">'+data[i].contract_value+'</td>'+

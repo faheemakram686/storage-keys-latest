@@ -41,9 +41,11 @@ class ContractController extends Controller
     }
 
 
-    public function index()
+    public function index(Request $request)
     {
-        return view('backend.contract.index');
+        $source = in_array($request->query('source'), ['app', 'staff'], true) ? $request->query('source') : 'all';
+
+        return view('backend.contract.index')->with(compact('source'));
     }
 
 
@@ -58,9 +60,9 @@ class ContractController extends Controller
     {
         return $this->contract->saveContract($request);
     }
-    public function getAllContracts()
+    public function getAllContracts(Request $request)
     {
-        return $this->contract->getAllContract();
+        return $this->contract->getContractList($request->query('source'));
     }
     public function deleteContract(Request $request)
     {

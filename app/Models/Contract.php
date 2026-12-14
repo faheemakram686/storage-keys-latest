@@ -16,6 +16,12 @@ class Contract extends Model
         return hashid_encode((int) $this->id);
     }
 
+    /** The app booking this contract was made from, if any. */
+    public function appBooking()
+    {
+        return $this->hasOne(Booking::class, 'contract_id', 'id');
+    }
+
     public function customer()
     {
         return $this->belongsTo(Customer::class, 'customer_id', 'id');

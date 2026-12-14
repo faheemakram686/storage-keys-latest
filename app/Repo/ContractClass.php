@@ -143,6 +143,24 @@ class ContractClass implements ContractInterface {
         return $qry;
     }
 
+    /**
+     * Contracts for the admin list. $source "app" keeps contracts made by a
+     * booking in the customer app, "staff" keeps the others; anything else
+     * returns all of them.
+     */
+    public function getContractList(?string $source = null)
+    {
+        $qry = Contract::with('customer','estimate.storageunit','estimate.estimateStorageUnits.storageunit','contractStorageUnits.storageunit','estimate.termLength','appBooking:id,contract_id,reference,status')
+            ->where('is_deleted',0);
+        if ($source === 'app') {
+            $qry->whereHas('appBooking');
+        } elseif ($source === 'staff') {
+            $qry->whereDoesntHave('appBooking');
+        }
+
+        return $qry->orderBy('id','DESC')->get();
+    }
+
     public function deleteContract($id)
     {
         $contract = Contract::find($id);

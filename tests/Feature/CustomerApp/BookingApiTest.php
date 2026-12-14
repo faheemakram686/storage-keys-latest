@@ -729,6 +729,21 @@ class BookingApiTest extends BaseTestCase
         $this->assertStringStartsWith('attachment; filename="eid.pdf"', (string) $download->headers->get('Content-Disposition'));
 
         $this->actingAs($staff, 'web')->get('/admin/booking-document/999999999')->assertNotFound();
+
+        // Contracts list: the Source filter and the data behind the "APP" badge.
+        $appIds = collect($this->actingAs($staff, 'web')->getJson('/admin/get-contracts?source=app')->assertOk()->json())->pluck('id');
+        $this->assertTrue($appIds->contains($booking->contract_id));
+        $row = collect($this->actingAs($staff, 'web')->getJson('/admin/get-contracts')->assertOk()->json())->firstWhere('id', $booking->contract_id);
+        $this->assertSame($booking->reference, $row['app_booking']['reference']);
+        $staffIds = collect($this->actingAs($staff, 'web')->getJson('/admin/get-contracts?source=staff')->assertOk()->json())->pluck('id');
+        $this->assertFalse($staffIds->contains($booking->contract_id));
+
+        $this->actingAs($staff, 'web')->get('/admin/contract?source=app')->assertOk()
+            ->assertSee('<option value="app" selected', false)
+            ->assertSee('source: "app"', false);
+        $this->actingAs($staff, 'web')->get('/admin/contract?source=<script>')->assertOk()
+            ->assertSee('<option value="all" selected', false)
+            ->assertDontSee('<script>"', false);
     }
 
     /** @test */
