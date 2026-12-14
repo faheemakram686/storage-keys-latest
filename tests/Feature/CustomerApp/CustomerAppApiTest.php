@@ -654,10 +654,20 @@ class CustomerAppApiTest extends BaseTestCase
         $keys = $this->fakeProviderKeys('google');
 
         // Staff deleted the customer in the admin panel: only the customer is flagged.
-        [$customer, $old] = $this->makeCustomer(['password' => 'secret123']);
+        $phone = '+971 50 ' . substr((string) hexdec(substr(md5($this->stamp), 0, 7)), 0, 3) . ' 7788';
+        [$customer, $old] = $this->makeCustomer(['password' => 'secret123', 'phone' => $phone]);
         $customer->is_deleted = 1;
         $customer->save();
         $oldToken = $old->createToken('API TOKEN')->plainTextToken;
+
+        // Its old email/password no longer signs in, in the app or on the website.
+        $this->postJson('/customer-api/customer/login', ['login' => $old->email, 'password' => 'secret123'])
+            ->assertStatus(401)->assertJsonMissing(['token']);
+        $this->postJson('/customer-api/customer/login', ['login' => $phone, 'password' => 'secret123'])
+            ->assertStatus(401);
+        $this->post('/customer/login', ['email' => $old->email, 'password' => 'secret123']);
+        $this->assertFalse($this->app['auth']->guard('contact')->check());
+        $this->app['auth']->forgetGuards();
 
         // Sign-up no longer says "already taken" for that email.
         Mail::fake();

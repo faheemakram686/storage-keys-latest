@@ -172,6 +172,10 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot()
     {
+        // Write floats in JSON the short way (0.05, not 0.05000000000000000277...),
+        // whatever serialize_precision the server's php.ini sets.
+        ini_set('serialize_precision', '-1');
+
         Builder::macro('whereRelationIn', function ($relation, $column, $array) {
             $this->whereHas(
                 $relation, function ($q) use ($column, $array) {

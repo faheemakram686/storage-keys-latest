@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Auth;
 
 use App\Models\Contact;
+use App\Services\Auth\OrphanContacts;
 use App\Models\User;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Foundation\Http\FormRequest;
@@ -83,11 +84,13 @@ class LoginRequest extends FormRequest
 
     protected function findContactForLogin(): ?Contact
     {
-        return Contact::query()
+        // A contact whose customer was deleted in the admin panel cannot sign in.
+        return Contact::with('customer')
             ->whereRaw('LOWER(email) = ?', [Str::lower($this->input('email'))])
             ->where('is_deleted', 0)
             ->where('status', 1)
-            ->first();
+            ->get()
+            ->first(fn (Contact $contact) => !OrphanContacts::isOrphan($contact));
     }
 
     protected function credentials(): array

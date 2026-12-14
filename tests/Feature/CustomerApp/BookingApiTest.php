@@ -79,6 +79,10 @@ class BookingApiTest extends BaseTestCase
             ->assertJsonPath('documents.0.required', true)
             ->assertJsonPath('document_rules.max_size_mb', 5);
 
+        // Floats go out short even where php.ini sets serialize_precision to 17.
+        $this->assertSame('-1', ini_get('serialize_precision'));
+        $this->assertStringContainsString('"vat_rate":0.05,', $response->getContent());
+
         $freq = collect($response->json('billing_frequencies'))->keyBy('months');
         $this->assertEqualsWithDelta(0.10, $freq[6]['discount_rate'], 0.0001);
         $this->assertSame($this->w['term6'], $freq[6]['id']);

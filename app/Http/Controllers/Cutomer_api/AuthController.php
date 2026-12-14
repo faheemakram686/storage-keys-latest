@@ -404,7 +404,12 @@ class AuthController extends Controller
         }
 
         if (filter_var($identifier, FILTER_VALIDATE_EMAIL)) {
-            return Contact::where('email', $identifier)->where('is_deleted', 0)->first();
+            // A contact whose customer was deleted in the admin panel cannot sign in.
+            return Contact::with('customer')
+                ->where('email', $identifier)
+                ->where('is_deleted', 0)
+                ->get()
+                ->first(fn (Contact $contact) => !OrphanContacts::isOrphan($contact));
         }
 
         $digits = self::phoneDigits($identifier);
@@ -412,7 +417,8 @@ class AuthController extends Controller
             return null;
         }
 
-        $matches = Contact::where('is_deleted', 0)
+        $matches = Contact::with('customer')
+            ->where('is_deleted', 0)
             ->whereNotNull('phone')
             ->whereRaw(
                 "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '+', ''), '(', ''), ')', '') LIKE ?",
@@ -420,7 +426,8 @@ class AuthController extends Controller
             )
             ->get()
             ->filter(function (Contact $contact) use ($digits) {
-                return self::phonesMatch($digits, self::phoneDigits((string) $contact->phone));
+                return self::phonesMatch($digits, self::phoneDigits((string) $contact->phone))
+                    && !OrphanContacts::isOrphan($contact);
             });
 
         return $matches->count() === 1 ? $matches->first() : null;
