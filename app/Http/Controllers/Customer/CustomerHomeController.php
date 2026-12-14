@@ -180,6 +180,14 @@ class CustomerHomeController extends Controller
             $contact->first_name = $request->first_name;
             $contact->last_name = $request->last_name;
             $contact->email = $request->email;
+            // A new number has to be verified again by SMS code.
+            if ($contact->phone_verified_at
+                && !\App\Services\Auth\PhoneNumbers::matches(
+                    \App\Services\Auth\PhoneNumbers::digits((string) $contact->phone),
+                    \App\Services\Auth\PhoneNumbers::digits((string) $request->phone)
+                )) {
+                $contact->phone_verified_at = null;
+            }
             $contact->phone = $request->phone;
             if($contact->save()){
                 if ($contact->contact_type === 'primary' || $contact->contact_type === 'Primary') {

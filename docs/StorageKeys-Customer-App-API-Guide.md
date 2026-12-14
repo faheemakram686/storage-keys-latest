@@ -1,6 +1,6 @@
 # StorageKeys Customer App — Complete API Guide
 
-For the mobile app developer · Version 1.6 · 14 December 2026
+For the mobile app developer · Version 1.7 · 14 December 2026
 
 This guide covers every backend API the StorageKeys customer app needs: sign up, sign in (email, phone, Google, Apple), home, contracts, invoices, payments (N-Genius), orders, profile, move-in / move-out, booking a unit or locker inside the app (section 14, new in v1.1) and account deletion. All examples are real responses from the server, shortened where marked with `…`. Section 19 is a checklist for handling responses, error codes and empty (`null`) fields in the app.
 
@@ -223,7 +223,41 @@ Send the first request **without** `account_type`. An existing user is signed in
 
 If the user's email belonged to a customer that StorageKeys deleted, it is free again: a new account is created (sign-up also accepts that email). `ACCOUNT_DISABLED` (403) now means only an account that StorageKeys switched off.
 
-**Phone number:** not needed. Booking, contracts and payments work without one, so the app does not have to ask for it after a social sign-in.
+**Phone number:** booking, contracts and payments work without one. Ask for a verified mobile number only when the email cannot reach the customer: when `user.email_is_private_relay` is true (Apple "Hide My Email") and `user.phone_verified` is false. Let other users skip it. See "Mobile number verification" below.
+
+### Mobile number verification (New)
+
+Every `user` object (login, social-login, verify-otp, profile, update-profile) now has `phone_verified` (true / false) and `email_is_private_relay` (true for `@privaterelay.appleid.com` addresses).
+
+#### `POST /phone/send-otp` (New)
+
+```
+Request:  { "phone": "+971 50 123 4567" }
+Response: { "status": true, "message": "We sent a 6-digit code to +971*****567.",
+            "phone": "+971501234567", "already_verified": false, "expires_in": 300, "resend_in": 60 }
+```
+
+Any format is accepted: `+971 50 123 4567`, `00971501234567`, `0501234567` or `501234567` (a number without a country code is taken as UAE). `phone` in the answer is the number in international format. If the number is already verified on this account, `already_verified` is true and no SMS is sent.
+
+#### `POST /phone/verify-otp` (New)
+
+```
+Request:  { "code": "482913" }
+Response: { "status": true, "message": "Your mobile number is verified.",
+            "phone": "+971501234567", "phone_verified": true, "user": { …contact, with customer… } }
+```
+
+| HTTP | error_code | Meaning / what to show |
+| --- | --- | --- |
+| 422 | `INVALID_PHONE` | Not a mobile number (`errors.phone`). |
+| 409 | `PHONE_IN_USE` | Another account uses this number. Ask for a different one. (A number left by a customer StorageKeys deleted is free.) |
+| 429 | `TOO_MANY_REQUESTS` | A new code at most once a minute and 5 times an hour (per account and per number). Wait `Retry-After` seconds (also in `retry_after`). |
+| 503 | `SMS_NOT_CONFIGURED` / `SMS_SEND_FAILED` | SMS is not available right now. Let the user continue and ask again later. |
+| 422 | `INVALID_CODE` | Wrong code (`errors.code`). Five wrong codes end the code. |
+| 429 | `TOO_MANY_ATTEMPTS` | Five wrong codes: ask for a new code. |
+| 422 | `CODE_EXPIRED` | The code is older than 5 minutes, or already used: ask for a new code. |
+
+The code has 6 digits and works once. After verification the number is saved on the account and works for sign-in by phone. Changing the number in `/update-profile` sets `phone_verified` back to false.
 
 #### `POST /set-password` (New)
 
@@ -945,7 +979,7 @@ Over the limit the server answers **429** with a `Retry-After` header (seconds).
 | `/order-list` | New `order_items`. The list now always uses the signed-in customer; sending `customer_id` is no longer needed. |
 | `/update-profile` | `id` optional; new `company_name`, `city`, `address`; email must not belong to another account |
 | `/move-out-request` | Saved as a real move-out (`type: move_out`); refused with 422 while the contract has unpaid invoices |
-| New in v1.3 | **v1.6:** `/booking/{id}/pay` takes `return_to: "app"`: pay in Safari / a Chrome Custom Tab (needed for Apple Pay and Google Pay) and come back through `storagekeys://payment-result`. Email/password login no longer signs in a customer deleted by StorageKeys. `/move-request/cancel` and `progress` on `/move-requests`. `user.has_password` in login and social-login. `/reset-password`: 409 `PASSWORD_NOT_SET`. `/customer/register`: duplicate phone refused. `/contract-detail`: `signature_url`. `/booking?status=open`. **v1.5:** `/customer/social-login` asks for `account_type` (and `company_name` for Business) before creating a new account: 422 `ACCOUNT_TYPE_REQUIRED`. Unit `size_sqft` now comes from the unit's size name (for example "100 SQFT"). **v1.4:** the booking config, warehouses, floors, units and quote work without a token (guest booking form). `/sign-contract`: 409 `ALREADY_SIGNED`, 422 for a signature that is not an image. `/upload-estimate-documents`: only PDF, image or Word files. |
+| New in v1.3 | **v1.7:** mobile number verification: `/phone/send-otp`, `/phone/verify-otp`, and `phone_verified` / `email_is_private_relay` on every `user`. **v1.6:** `/booking/{id}/pay` takes `return_to: "app"`: pay in Safari / a Chrome Custom Tab (needed for Apple Pay and Google Pay) and come back through `storagekeys://payment-result`. Email/password login no longer signs in a customer deleted by StorageKeys. `/move-request/cancel` and `progress` on `/move-requests`. `user.has_password` in login and social-login. `/reset-password`: 409 `PASSWORD_NOT_SET`. `/customer/register`: duplicate phone refused. `/contract-detail`: `signature_url`. `/booking?status=open`. **v1.5:** `/customer/social-login` asks for `account_type` (and `company_name` for Business) before creating a new account: 422 `ACCOUNT_TYPE_REQUIRED`. Unit `size_sqft` now comes from the unit's size name (for example "100 SQFT"). **v1.4:** the booking config, warehouses, floors, units and quote work without a token (guest booking form). `/sign-contract`: 409 `ALREADY_SIGNED`, 422 for a signature that is not an image. `/upload-estimate-documents`: only PDF, image or Word files. |
 | New in v1.2 | `/customer/social-login`: `is_new_user`, 403 `ACCOUNT_DISABLED`. `/customer/login` and `/profile`: `has_password`. `/delete-account`: `confirm` for accounts without a password, `apple_authorization_code`. |
 | New in v1.1 | The 15 in-app booking endpoints under `/booking` (section 14) |
 | New endpoints | `/customer/social-login`, `/set-password`, `/logout`, `/contract-detail`, `/contract-pdf/{id}`, `/invoice-detail`, `/invoice-pdf/{id}`, `/pending-invoices`, `/move-requests` |

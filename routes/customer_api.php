@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Cutomer_api\AuthController;
+use App\Http\Controllers\Cutomer_api\PhoneVerificationController;
 use App\Http\Controllers\Cutomer_api\BookingController;
 use App\Http\Controllers\Cutomer_api\CustomerAppController;
 use App\Http\Controllers\Cutomer_api\SocialLoginController;
@@ -90,6 +91,10 @@ Route::middleware(['auth:sanctum', 'token.type:customer'])->group(function () {
     Route::post('/pending-invoices',[CustomerAppController::class, 'pendingInvoices']);
     Route::post('/move-requests',[CustomerAppController::class, 'moveRequests']);
     Route::post('/move-request/cancel',[CustomerAppController::class, 'cancelMoveRequest']);
+
+    //mobile number verification by SMS code
+    Route::post('/phone/send-otp',[PhoneVerificationController::class, 'sendOtp'])->middleware('throttle:10,1,customer-phone-otp');
+    Route::post('/phone/verify-otp',[PhoneVerificationController::class, 'verifyOtp'])->middleware('throttle:20,1,customer-phone-verify');
 
     //estimate document upload (mobile app)
     Route::post('/estimate-list',[EstimateController::class, 'getCustomerEstimatesApi']);

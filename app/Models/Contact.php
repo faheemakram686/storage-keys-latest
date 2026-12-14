@@ -25,8 +25,24 @@ class Contact extends Authenticatable
     protected $hidden = ['password',  'remember_token'];
 
     protected $casts = [
-        'created_at'  => 'datetime:Y-m-d H:00'
+        'created_at'  => 'datetime:Y-m-d H:00',
+        'phone_verified_at' => 'datetime',
     ];
+
+    /** Sent with every contact so the app knows when to ask for a mobile number. */
+    protected $appends = ['phone_verified', 'email_is_private_relay'];
+
+    /** The phone number was proved by SMS code (POST /phone/verify-otp). */
+    public function getPhoneVerifiedAttribute(): bool
+    {
+        return !empty($this->attributes['phone_verified_at'] ?? null) && !empty($this->attributes['phone'] ?? null);
+    }
+
+    /** Apple "Hide My Email" address: mail reaches the customer only through Apple's relay. */
+    public function getEmailIsPrivateRelayAttribute(): bool
+    {
+        return str_ends_with(strtolower((string) ($this->attributes['email'] ?? '')), '@privaterelay.appleid.com');
+    }
 
     public function customer()
     {

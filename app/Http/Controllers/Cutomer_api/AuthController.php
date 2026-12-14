@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Cutomer_api;
 use App\Mail\Contact\ContactPasswordResetMail;
 use App\Models\Contact;
 use App\Services\Auth\OrphanContacts;
+use App\Services\Auth\PhoneNumbers;
 use App\Models\ContactSocialAccount;
 use App\Models\Contract;
 use App\Models\Core\Auth\Profile;
@@ -466,30 +467,12 @@ class AuthController extends Controller
     /** Digits only, without an international "00" prefix. */
     private static function phoneDigits(string $phone): string
     {
-        $digits = preg_replace('/\D+/', '', $phone);
-
-        return str_starts_with($digits, '00') ? substr($digits, 2) : $digits;
+        return PhoneNumbers::digits($phone);
     }
 
-    /**
-     * Two numbers match when they are equal, or when one is the other with
-     * a country code in front (trunk "0" ignored), e.g. 971501234567 and
-     * 0501234567. The shorter one needs at least 7 digits.
-     */
     private static function phonesMatch(string $a, string $b): bool
     {
-        if ($a === '' || $b === '') {
-            return false;
-        }
-        if ($a === $b) {
-            return true;
-        }
-
-        $a = ltrim($a, '0');
-        $b = ltrim($b, '0');
-
-        return min(strlen($a), strlen($b)) >= 7
-            && (str_ends_with($a, $b) || str_ends_with($b, $a));
+        return PhoneNumbers::matches($a, $b);
     }
 
     /**

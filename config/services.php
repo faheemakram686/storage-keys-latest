@@ -131,6 +131,17 @@ return [
 
     // Mobile app sign-in. Comma-separated OAuth client IDs the ID token may be issued
     // for: Google iOS/Android/web client IDs, Apple app bundle ID / Services ID.
+    // Text messages (phone verification codes). See App\Services\Sms\SmsSender.
+    'sms' => [
+        'driver' => env('SMS_DRIVER', 'log'),
+        'twilio' => [
+            'sid' => env('TWILIO_SID'),
+            'token' => env('TWILIO_TOKEN'),
+            'from' => env('TWILIO_FROM'),
+            'messaging_service_sid' => env('TWILIO_MESSAGING_SERVICE_SID'),
+        ],
+    ],
+
     'google_signin' => [
         'client_ids' => array_values(array_filter(array_map('trim', explode(',', (string) env('GOOGLE_SIGNIN_CLIENT_IDS', ''))))),
     ],
