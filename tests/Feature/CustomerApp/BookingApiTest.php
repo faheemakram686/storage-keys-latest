@@ -689,6 +689,49 @@ class BookingApiTest extends BaseTestCase
     }
 
     /** @test */
+    public function staff_see_the_app_booking_and_its_documents_on_the_contract()
+    {
+        [, $contact] = $this->makeCustomer();
+        $id = $this->signedBooking($contact);
+        $booking = Booking::with('documents')->find($id);
+        $doc = $booking->documents->firstWhere('type', 'emirates_id');
+        $this->assertNotNull($doc);
+
+        // Not signed in as staff: no document, even with a customer token.
+        // (A real request starts on the web guard; earlier app calls in this test switched it.)
+        $this->app['auth']->forgetGuards();
+        $this->app['auth']->shouldUse('web');
+        $this->get('/admin/booking-document/' . $doc->id)->assertRedirect();
+        $this->asCustomer($contact)->get('/admin/booking-document/' . $doc->id)->assertRedirect();
+        $this->flushHeaders();
+        $this->app['auth']->forgetGuards();
+
+        // Staff need a role for the admin menu.
+        $typeId = $this->insertRow('types', ['name' => 'app' . $this->stamp, 'alias' => 'app']);
+        $roleId = $this->insertRow('roles', ['name' => 'Staff ' . $this->stamp, 'is_admin' => 0, 'is_default' => 0, 'type_id' => $typeId]);
+        DB::table('role_user')->insert(['user_id' => $this->w['user'], 'role_id' => $roleId]);
+        $staff = \App\Models\User::find($this->w['user']);
+        $page = $this->actingAs($staff, 'web')->get('/admin/contract/detail/' . $booking->contract_id)->assertOk();
+        $page->assertSee('App booking')
+            ->assertSee($booking->reference)
+            ->assertSee('Waiting for payment')
+            ->assertSee('Emirates ID')
+            ->assertSee('eid.pdf')
+            ->assertSee('Unpaid')
+            ->assertSee(route('booking-document.show', $doc->id), false);
+
+        $view = $this->actingAs($staff, 'web')->get('/admin/booking-document/' . $doc->id)->assertOk();
+        $this->assertSame('application/pdf', $view->headers->get('Content-Type'));
+        $this->assertStringStartsWith('inline', (string) $view->headers->get('Content-Disposition'));
+        $this->assertSame('nosniff', $view->headers->get('X-Content-Type-Options'));
+
+        $download = $this->actingAs($staff, 'web')->get('/admin/booking-document/' . $doc->id . '?download=1')->assertOk();
+        $this->assertStringStartsWith('attachment; filename="eid.pdf"', (string) $download->headers->get('Content-Disposition'));
+
+        $this->actingAs($staff, 'web')->get('/admin/booking-document/999999999')->assertNotFound();
+    }
+
+    /** @test */
     public function paying_before_signing_is_refused()
     {
         [, $contact] = $this->makeCustomer();

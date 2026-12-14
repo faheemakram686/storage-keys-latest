@@ -94,6 +94,13 @@ class ContractController extends Controller
         $data['contract'] = $this->contract->getContract($id);
         $data['contract_template'] = $this->contract_template->getAllTemplate();
         $data['appSettings'] = $this->appsettings->getAppSettings();
+        // Contracts made by an app booking: show its documents and payment.
+        $data['appBooking'] = \App\Models\Booking::with(['documents', 'units.storageUnit', 'warehouse', 'invoice'])
+            ->where('contract_id', (int) $id)
+            ->first();
+        if ($data['appBooking'] && $data['appBooking']->invoice) {
+            $data['appBooking']->invoice->load(array_keys(\App\Models\Invoice::paymentStatusRelations()));
+        }
         return view('backend.contract.show')->with(compact('data'));
     }
     public function contractEstimate(Request $request)

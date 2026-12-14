@@ -272,6 +272,8 @@ require __DIR__.'/auth.php';
     Route::any('update-contract-id',[ContractController::class,'updateContractId']);
     Route::any('delete-contract',[ContractController::class,'deleteContract']);
     Route::any('contract/detail/{id}', [ContractController::class, 'detailContract'])->name('detail-contract');
+    // Documents a customer uploaded while booking in the app (shown on the contract).
+    Route::get('booking-document/{id}', [Backend\BookingDocumentController::class, 'show'])->whereNumber('id')->name('booking-document.show');
     Route::any('get-contract-template', [ContractController::class, 'getContractTemplateAjax'])->name('get-contract-template');
     Route::any('get-customer-contracts', [ContractController::class,'getCustomerContracts'])->name('get-customer-contracts');
     Route::any('contract/tasks/{id}', [ContractController::class,'showTasks'])->name('contract-tasks');

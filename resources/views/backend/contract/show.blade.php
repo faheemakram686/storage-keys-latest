@@ -95,6 +95,9 @@
 
                                         </div>
                                     </div><!-- .nk-block-head -->
+                                    @if(!empty($data['appBooking']))
+                                        @include('backend.contract.partials.app-booking', ['booking' => $data['appBooking']])
+                                    @endif
                                     <div class="nk-block mb-3">
                                         <div class="nk-data data-list">
                                             <div class="data-head">
