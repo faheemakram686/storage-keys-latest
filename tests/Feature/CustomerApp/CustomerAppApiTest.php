@@ -524,13 +524,32 @@ class CustomerAppApiTest extends BaseTestCase
         $keys = $this->fakeProviderKeys('google');
         $email = $this->stamp . '@gmail.test';
 
+        $idToken = $this->idToken($keys, 'google', ['sub' => 'g-' . $this->stamp, 'email' => $email, 'given_name' => 'Ahmed', 'family_name' => 'Ali']);
+
+        // No account yet: the app must ask "Personal or Business" first. Nothing is created.
+        $this->postJson('/customer-api/customer/social-login', ['provider' => 'google', 'id_token' => $idToken])
+            ->assertStatus(422)
+            ->assertJsonPath('error_code', 'ACCOUNT_TYPE_REQUIRED')
+            ->assertJsonPath('profile.first_name', 'Ahmed')
+            ->assertJsonPath('profile.last_name', 'Ali')
+            ->assertJsonPath('profile.email', $email);
+        $this->assertFalse(Contact::where('email', $email)->exists());
+
+        $this->postJson('/customer-api/customer/social-login', ['provider' => 'google', 'id_token' => $idToken, 'account_type' => 'company'])
+            ->assertStatus(422)->assertJsonStructure(['errors' => ['company_name']]);
+
+        // The same id_token again with the answer.
         $first = $this->postJson('/customer-api/customer/social-login', [
             'provider' => 'google',
-            'id_token' => $this->idToken($keys, 'google', ['sub' => 'g-' . $this->stamp, 'email' => $email, 'given_name' => 'Ahmed', 'family_name' => 'Ali']),
+            'id_token' => $idToken,
+            'account_type' => 'company',
+            'company_name' => 'Ali Trading LLC',
         ])->assertOk()
             ->assertJsonPath('is_new_account', true)
             ->assertJsonPath('has_password', false)
-            ->assertJsonPath('user.first_name', 'Ahmed');
+            ->assertJsonPath('user.first_name', 'Ahmed')
+            ->assertJsonPath('user.customer.customer_type', 'company')
+            ->assertJsonPath('user.customer.company_name', 'Ali Trading LLC');
 
         $contactId = $first->json('user.id');
         $this->assertSame(1, ContactSocialAccount::where('contact_id', $contactId)->count());
@@ -604,6 +623,7 @@ class CustomerAppApiTest extends BaseTestCase
         $this->postJson('/customer-api/customer/social-login', [
             'provider' => 'google',
             'id_token' => $this->idToken($keys, 'google', ['sub' => 'g-' . $this->stamp, 'email' => $this->stamp . '@gmail.test']),
+            'account_type' => 'individual',
         ])->assertOk()->assertJsonPath('is_new_user', true)->assertJsonPath('is_new_account', true)
             ->assertJsonPath('user.has_password', false);
 
@@ -629,6 +649,48 @@ class CustomerAppApiTest extends BaseTestCase
     }
 
     /** @test */
+    public function an_email_left_by_a_customer_deleted_in_admin_can_sign_up_again()
+    {
+        $keys = $this->fakeProviderKeys('google');
+
+        // Staff deleted the customer in the admin panel: only the customer is flagged.
+        [$customer, $old] = $this->makeCustomer(['password' => 'secret123']);
+        $customer->is_deleted = 1;
+        $customer->save();
+        $oldToken = $old->createToken('API TOKEN')->plainTextToken;
+
+        // Sign-up no longer says "already taken" for that email.
+        Mail::fake();
+        $this->postJson('/customer-api/customer/register', [
+            'first_name' => 'New', 'last_name' => 'Owner', 'email' => $old->email,
+            'password' => 'secret123', 'password_confirmation' => 'secret123',
+        ])->assertOk()->assertJsonStructure(['verification_token']);
+
+        // Google sign-in with that email makes a new account instead of 403.
+        $login = $this->postJson('/customer-api/customer/social-login', [
+            'provider' => 'google',
+            'id_token' => $this->idToken($keys, 'google', ['sub' => 'g-' . $this->stamp, 'email' => $old->email]),
+            'account_type' => 'individual',
+        ])->assertOk()->assertJsonPath('is_new_user', true);
+
+        $this->assertNotEquals($old->id, $login->json('user.id'));
+        $this->assertSame(1, (int) Contact::find($old->id)->is_deleted);
+        $this->app['auth']->forgetGuards();
+        $this->withToken($oldToken)->postJson('/customer-api/profile')->assertStatus(401);
+
+        // A customer switched off (not deleted) is still refused.
+        [$off, $offContact] = $this->makeCustomer();
+        $off->status = 0;
+        $off->save();
+        $this->flushHeaders();
+        $this->postJson('/customer-api/customer/social-login', [
+            'provider' => 'google',
+            'id_token' => $this->idToken($keys, 'google', ['sub' => 'g2-' . $this->stamp, 'email' => $offContact->email]),
+            'account_type' => 'individual',
+        ])->assertStatus(403)->assertJsonPath('error_code', 'ACCOUNT_DISABLED');
+    }
+
+    /** @test */
     public function an_apple_account_without_password_can_be_deleted_and_apple_is_revoked()
     {
         $keys = $this->fakeProviderKeys('apple');
@@ -643,6 +705,7 @@ class CustomerAppApiTest extends BaseTestCase
         $login = $this->postJson('/customer-api/customer/social-login', [
             'provider' => 'apple',
             'id_token' => $this->idToken($keys, 'apple', ['sub' => 'a-' . $this->stamp, 'email' => $this->stamp . '@privaterelay.appleid.com']),
+            'account_type' => 'individual',
         ])->assertOk()->assertJsonPath('has_password', false);
         $contactId = $login->json('user.id');
         $token = $login->json('token');

@@ -121,7 +121,8 @@ class BookingCatalogService
     /** Units that exist and are not deleted (availability is checked separately). */
     public function bookableUnitsQuery()
     {
-        return StorageUnit::query()->where('is_deleted', 0);
+        // The size name gives the unit's area (see sizeSqft), so load it with the units.
+        return StorageUnit::query()->where('is_deleted', 0)->with('storagesize');
     }
 
     /**
@@ -211,12 +212,51 @@ class BookingCatalogService
         return $units->filter(fn ($u) => $this->typeOf($u) === $type)->values();
     }
 
+    /** Square feet in one square metre. */
+    private const SQFT_PER_SQM = 10.7639;
+
+    /**
+     * The unit's floor area in square feet.
+     *
+     * The admin's size name ("100 SQFT", "15 sq ft", "9 SQM") is the size the
+     * customer is sold, so it wins. Unit width/length are a fallback only: on
+     * the live data they are often in metres or left empty.
+     */
     public function sizeSqft(StorageUnit $unit): float
     {
+        $named = self::sqftFromSizeName(optional($unit->storagesize)->unit_type_name);
+        if ($named !== null) {
+            return $named;
+        }
+
         $width = (float) preg_replace('/[^0-9.]/', '', (string) $unit->width);
         $length = (float) preg_replace('/[^0-9.]/', '', (string) $unit->length);
 
         return max(0.0, $width * $length);
+    }
+
+    /** Square feet from a size name such as "100 SQFT", "15 sq. ft", "9 SQM" or "12 m²"; null when it names no area. */
+    public static function sqftFromSizeName($name): ?float
+    {
+        $name = trim((string) $name);
+        if ($name === '' || !preg_match('/(\d+(?:[.,]\d+)?)\s*(.*)$/u', $name, $m)) {
+            return null;
+        }
+
+        $value = (float) str_replace(',', '.', $m[1]);
+        $unit = strtolower(preg_replace('/[\s.\-_]+/', '', $m[2]));
+        if ($value <= 0) {
+            return null;
+        }
+
+        if (preg_match('/^(sqft|sqfeet|sqfoot|squarefeet|squarefoot|ft2|ft²|sft)/u', $unit)) {
+            return round($value, 2);
+        }
+        if (preg_match('/^(sqm|sqmeter|sqmetre|squaremeter|squaremetre|m2|m²)/u', $unit)) {
+            return round($value * self::SQFT_PER_SQM, 2);
+        }
+
+        return null;
     }
 
     public function dimensions(StorageUnit $unit): ?string

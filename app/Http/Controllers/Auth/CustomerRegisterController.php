@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\Contact;
+use App\Services\Auth\OrphanContacts;
 use App\Models\Customer;
 use App\Repo\Interfaces\CustomerInterface;
 use App\Services\Auth\CustomerOtpService;
@@ -46,7 +47,12 @@ class CustomerRegisterController extends Controller
                 'first_name'    => 'required|string|max:100',
                 'last_name'     => 'required|string|max:100',
                 'company_name'  => 'required_if:customer_type,company|nullable|string|max:150',
-                'email'         => 'required|email|unique:contacts,email,NULL,id,is_deleted,0',
+                'email'         => ['required', 'email', function ($attribute, $value, $fail) {
+                    // Contacts of a customer deleted by staff do not keep the email.
+                    if (OrphanContacts::emailInUse((string) $value)) {
+                        $fail('The email has already been taken.');
+                    }
+                }],
                 'password'      => 'required|confirmed|min:8',
             ]);
 
@@ -139,6 +145,8 @@ class CustomerRegisterController extends Controller
 
             // Create customer account
             DB::transaction(function () use ($registrationData) {
+                OrphanContacts::retireForEmail($registrationData['email']);
+
                 $customer = Customer::create([
                     'customer_type' => $registrationData['customer_type'],
                     'customer_name' => $registrationData['first_name'] . ' ' . $registrationData['last_name'],

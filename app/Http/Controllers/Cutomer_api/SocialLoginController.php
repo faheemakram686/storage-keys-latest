@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Contact;
 use App\Models\ContactSocialAccount;
 use App\Models\Customer;
+use App\Services\Auth\OrphanContacts;
 use App\Services\Auth\SocialTokenVerifier;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -20,7 +21,14 @@ use Illuminate\Support\Str;
  * here. We verify it, then:
  *  1. sign in the contact already linked to that Google/Apple account, or
  *  2. link the active contact with the same (verified) email and sign in, or
- *  3. create a new customer + primary contact and sign in.
+ *  3. create a new customer + primary contact and sign in. A new account
+ *     needs account_type (individual / company), like the normal sign-up:
+ *     without it the server answers 422 ACCOUNT_TYPE_REQUIRED and creates
+ *     nothing, so the app can ask "Personal or Business" and send the same
+ *     id_token again with the answer.
+ *
+ * Contacts left over from a customer that staff deleted do not block the
+ * email: they are retired and a new account is made (see OrphanContacts).
  */
 class SocialLoginController extends Controller
 {
@@ -32,6 +40,9 @@ class SocialLoginController extends Controller
             // Apple sends the name to the app only on the first sign-in.
             'first_name' => 'nullable|string|max:100',
             'last_name' => 'nullable|string|max:100',
+            // Used only when this sign-in creates the account, as in /customer/register.
+            'account_type' => 'nullable|in:individual,company',
+            'company_name' => 'required_if:account_type,company|nullable|string|max:150',
         ]);
         if ($validator->fails()) {
             return response()->json([
@@ -74,9 +85,27 @@ class SocialLoginController extends Controller
                 ], 422);
             }
 
+            // A customer deleted by staff no longer owns this email.
+            OrphanContacts::retireForEmail($identity['email']);
+
             $contact = Contact::where('email', $identity['email'])->where('is_deleted', 0)->first();
             if ($contact && $this->isDisabled($contact)) {
                 return $this->disabledResponse();
+            }
+
+            if (!$contact && !$request->filled('account_type')) {
+                // Nothing is created yet: the app asks "Personal or Business",
+                // then sends the same id_token again with account_type.
+                return response()->json([
+                    'status' => false,
+                    'message' => 'Please choose a personal or business account.',
+                    'error_code' => 'ACCOUNT_TYPE_REQUIRED',
+                    'profile' => [
+                        'first_name' => $this->firstName($identity, $request),
+                        'last_name' => $this->lastName($identity, $request),
+                        'email' => $identity['email'],
+                    ],
+                ], 422);
             }
 
             DB::transaction(function () use (&$contact, &$isNew, $identity, $request, $provider) {
@@ -156,20 +185,40 @@ class SocialLoginController extends Controller
             return null;
         }
 
+        if (OrphanContacts::isOrphan($link->contact)) {
+            // Staff deleted the customer: retire the contact and its links.
+            OrphanContacts::retire([(int) $link->contact->id]);
+
+            return null;
+        }
+
         return $link->contact;
+    }
+
+    /** First name from the app (Apple sends it only once), the token, or the email. */
+    private function firstName(array $identity, Request $request): string
+    {
+        $firstName = trim((string) ($request->input('first_name') ?: ($identity['first_name'] ?? '') ?: ''));
+
+        return $firstName !== '' ? $firstName : Str::title(Str::before((string) $identity['email'], '@'));
+    }
+
+    private function lastName(array $identity, Request $request): string
+    {
+        return trim((string) ($request->input('last_name') ?: ($identity['last_name'] ?? '') ?: ''));
     }
 
     private function createCustomer(array $identity, Request $request): Contact
     {
-        $firstName = trim((string) ($request->input('first_name') ?: $identity['first_name'] ?: ''));
-        $lastName = trim((string) ($request->input('last_name') ?: $identity['last_name'] ?: ''));
-        if ($firstName === '') {
-            $firstName = Str::title(Str::before($identity['email'], '@'));
-        }
+        $firstName = $this->firstName($identity, $request);
+        $lastName = $this->lastName($identity, $request);
+        $customerType = $request->input('account_type') === 'company' ? 'company' : 'individual';
+        $companyName = $customerType === 'company' ? (trim((string) $request->input('company_name')) ?: null) : null;
 
         $customer = Customer::create([
-            'customer_type' => 'individual',
+            'customer_type' => $customerType,
             'customer_name' => trim($firstName . ' ' . $lastName),
+            'company_name' => $companyName,
             'email' => $identity['email'],
             'status' => 1,
         ]);

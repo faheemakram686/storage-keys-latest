@@ -192,6 +192,32 @@ class BookingApiTest extends BaseTestCase
             ->assertOk()->assertJsonPath('currency', 'AED');
     }
 
+    /** @test */
+    public function the_size_name_gives_the_unit_area_when_width_and_length_disagree_or_are_empty()
+    {
+        // Live data: the size is named "100 SQFT" while width/length are in metres (3 x 3), or empty.
+        $size = fn (string $name) => $this->insertRow('storage_unit_sizes', [
+            'unit_type_name' => $name, 'width' => '0', 'length' => '0', 'height' => '0',
+            'no_of_units' => '0', 'status' => 1, 'is_deleted' => 0,
+        ]);
+        $metres = $this->w['u1'];
+        StorageUnit::whereKey($metres)->update(['ssize_id' => $size('100 SQFT'), 'width' => '3', 'length' => '3']);
+        $empty = $this->w['u3'];
+        StorageUnit::whereKey($empty)->update(['ssize_id' => $size('274 SQFT'), 'width' => '', 'length' => '']);
+        StorageUnit::whereKey($this->w['u2'])->update(['ssize_id' => $size('Medium')]); // a name with no area
+
+        $units = collect($this->getJson("/customer-api/booking/warehouses/{$this->w['warehouse']}/units?type=unit")
+            ->assertOk()->json('data'))->keyBy('id');
+        $this->assertEquals(100, $units[$metres]['size_sqft']);
+        $this->assertEquals(274, $units[$empty]['size_sqft']);
+        $this->assertEquals(50, $units[$this->w['u2']]['size_sqft']); // no size name: width x length
+
+        // The space check uses the same sizes, so a 100 sq ft unit covers 60 sq ft.
+        [, $contact] = $this->makeCustomer();
+        $this->asCustomer($contact)->postJson('/customer-api/booking', $this->unitPayload([$metres], 60))
+            ->assertStatus(201)->assertJsonPath('quote.capacity_sqft', 100);
+    }
+
     // ------------------------------------------------------------------ quote
 
     /** @test */

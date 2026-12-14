@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Cutomer_api;
 
 use App\Mail\Contact\ContactPasswordResetMail;
 use App\Models\Contact;
+use App\Services\Auth\OrphanContacts;
 use App\Models\ContactSocialAccount;
 use App\Models\Contract;
 use App\Models\Core\Auth\Profile;
@@ -161,7 +162,12 @@ class AuthController extends Controller
                 'company_name'  => 'nullable|string|max:150',
                 'customer_type' => 'nullable|in:individual,company',
                 'account_type'  => 'nullable|in:individual,company',
-                'email'         => 'required|email|unique:contacts,email,NULL,id,is_deleted,0',
+                'email'         => ['required', 'email', function ($attribute, $value, $fail) {
+                    // Contacts of a customer deleted by staff do not keep the email.
+                    if (OrphanContacts::emailInUse((string) $value)) {
+                        $fail('The email has already been taken.');
+                    }
+                }],
                 'phone'         => ['nullable', 'string', 'max:40', 'regex:/^\+?[0-9\s\-()]{7,20}$/'],
                 'password'      => 'required|confirmed|min:8',
             ]);
@@ -646,6 +652,8 @@ class AuthController extends Controller
             $contact = null;
             
             DB::transaction(function () use ($registrationData, &$customer, &$contact) {
+                OrphanContacts::retireForEmail($registrationData['email']);
+
                 $customer = Customer::create([
                     'customer_type' => $registrationData['customer_type'],
                     'customer_name' => trim($registrationData['first_name'] . ' ' . $registrationData['last_name']),

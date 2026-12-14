@@ -1,6 +1,6 @@
 # StorageKeys Customer App — Complete API Guide
 
-For the mobile app developer · Version 1.4 · 14 December 2026
+For the mobile app developer · Version 1.5 · 14 December 2026
 
 This guide covers every backend API the StorageKeys customer app needs: sign up, sign in (email, phone, Google, Apple), home, contracts, invoices, payments (N-Genius), orders, profile, move-in / move-out, booking a unit or locker inside the app (section 14, new in v1.1) and account deletion. All examples are real responses from the server, shortened where marked with `…`. Section 19 is a checklist for handling responses, error codes and empty (`null`) fields in the app.
 
@@ -174,6 +174,8 @@ For the "Google" and "Apple" buttons. Sign the user in with the provider's SDK i
 | `provider` | yes | `google` or `apple` |
 | `id_token` | yes | Google: `idToken` from Google Sign-In. Apple: `identityToken` from Sign in with Apple. |
 | `first_name`, `last_name` | no | Send them for Apple: Apple gives the name to the app only on the first sign-in. |
+| `account_type` | new accounts | **New.** `individual` (Personal) or `company` (Business), as on the sign-up screen. Needed only when this sign-in creates the account; ignored for existing accounts. |
+| `company_name` | if `company` | **New.** Max 150. Required when `account_type` is `company`. |
 
 ```json
 {
@@ -196,12 +198,30 @@ For the "Google" and "Apple" buttons. Sign the user in with the provider's SDK i
 | --- | --- |
 | 401 | `INVALID_SOCIAL_TOKEN`: token expired, made for another app, or not valid. Ask the user to try again. |
 | 403 | `ACCOUNT_DISABLED`: the account was switched off by StorageKeys. Show the message. |
+| 422 | `ACCOUNT_TYPE_REQUIRED`: no StorageKeys account exists for this Google/Apple user yet, and `account_type` was not sent. Nothing was created. See "New account" below. |
 | 422 | `SOCIAL_EMAIL_REQUIRED`: the provider did not share a verified email (new accounts only). |
 | 503 | `SOCIAL_LOGIN_NOT_CONFIGURED`: the server does not have this app's client ID yet. Hide or disable the button. |
 
-> **Client IDs set on the server.** Google: the Web, iOS and Android (Play signing, upload and debug) client IDs of the StorageKeys Google project. In the app, use the **Web** client ID as `serverClientId` (Android) / `serverClientID` (iOS):
-> `68282156396-ta4c0gpgjm38suoncjpnb50vqae3s9do.apps.googleusercontent.com`.
-> Apple: bundle ID `com.storagekeys.customer.app`; Sign in with Apple must be on for this App ID. If sign-in returns `INVALID_SOCIAL_TOKEN` for a valid user, send the token's `aud` value to the backend team.
+> **Client IDs set on the server.** Google: the Web, iOS and Android (Play signing, upload and debug) client IDs of the StorageKeys Google project. In the app, use the **Web** client ID as `serverClientId` (Android) / `serverClientID` (iOS): `68282156396-ta4c0gpgjm38suoncjpnb50vqae3s9do.apps.googleusercontent.com`. Apple: bundle ID `com.storagekeys.customer.app`; Sign in with Apple must be on for this App ID. If sign-in returns `INVALID_SOCIAL_TOKEN` for a valid user, send the token's `aud` value to the backend team.
+
+### New account: Personal or Business
+
+Send the first request **without** `account_type`. An existing user is signed in straight away. For a new user the server answers 422 and creates nothing:
+
+```json
+{
+  "status": false,
+  "message": "Please choose a personal or business account.",
+  "error_code": "ACCOUNT_TYPE_REQUIRED",
+  "profile": { "first_name": "Ahmed", "last_name": "Ali", "email": "ahmed@gmail.com" }
+}
+```
+
+1. Show the sign-up screen's **Personal / Business** choice (and the company name field for Business). Pre-fill the name from `profile`.
+2. Send `POST /customer/social-login` again with the **same** `provider` and `id_token` (and the Apple name, if you have it), plus `account_type` and, for Business, `company_name`. Do not start Google/Apple sign-in again; the token stays valid for several minutes (Apple about 10, Google about 60). If it has expired (401 `INVALID_SOCIAL_TOKEN`), sign in with the provider again.
+3. The answer is the normal sign-in payload with `is_new_user: true`.
+
+If the user's email belonged to a customer that StorageKeys deleted, it is free again: a new account is created (sign-up also accepts that email). `ACCOUNT_DISABLED` (403) now means only an account that StorageKeys switched off.
 
 **Phone number:** not needed. Booking, contracts and payments work without one, so the app does not have to ask for it after a social sign-in.
 
@@ -913,7 +933,7 @@ Over the limit the server answers **429** with a `Retry-After` header (seconds).
 | `/order-list` | New `order_items`. The list now always uses the signed-in customer; sending `customer_id` is no longer needed. |
 | `/update-profile` | `id` optional; new `company_name`, `city`, `address`; email must not belong to another account |
 | `/move-out-request` | Saved as a real move-out (`type: move_out`); refused with 422 while the contract has unpaid invoices |
-| New in v1.3 | `/move-request/cancel` and `progress` on `/move-requests`. `user.has_password` in login and social-login. `/reset-password`: 409 `PASSWORD_NOT_SET`. `/customer/register`: duplicate phone refused. `/contract-detail`: `signature_url`. `/booking?status=open`. **v1.4:** the booking config, warehouses, floors, units and quote work without a token (guest booking form). `/sign-contract`: 409 `ALREADY_SIGNED`, 422 for a signature that is not an image. `/upload-estimate-documents`: only PDF, image or Word files. |
+| New in v1.3 | `/move-request/cancel` and `progress` on `/move-requests`. `user.has_password` in login and social-login. `/reset-password`: 409 `PASSWORD_NOT_SET`. `/customer/register`: duplicate phone refused. `/contract-detail`: `signature_url`. `/booking?status=open`. **v1.5:** `/customer/social-login` asks for `account_type` (and `company_name` for Business) before creating a new account: 422 `ACCOUNT_TYPE_REQUIRED`. Unit `size_sqft` now comes from the unit's size name (for example "100 SQFT"). **v1.4:** the booking config, warehouses, floors, units and quote work without a token (guest booking form). `/sign-contract`: 409 `ALREADY_SIGNED`, 422 for a signature that is not an image. `/upload-estimate-documents`: only PDF, image or Word files. |
 | New in v1.2 | `/customer/social-login`: `is_new_user`, 403 `ACCOUNT_DISABLED`. `/customer/login` and `/profile`: `has_password`. `/delete-account`: `confirm` for accounts without a password, `apple_authorization_code`. |
 | New in v1.1 | The 15 in-app booking endpoints under `/booking` (section 14) |
 | New endpoints | `/customer/social-login`, `/set-password`, `/logout`, `/contract-detail`, `/contract-pdf/{id}`, `/invoice-detail`, `/invoice-pdf/{id}`, `/pending-invoices`, `/move-requests` |
@@ -936,7 +956,8 @@ Old endpoints that return form errors as **401**: `customer/register`, `customer
 | `OTP_INVALID` / `OTP_EXPIRED` | 401 | verify-otp | Ask for the code again / offer "Resend code" |
 | `EMAIL_SEND_FAILED` | 503 | register, resend-otp | The code email could not be sent. Show the message and let the user try again in a few minutes |
 | `INVALID_SOCIAL_TOKEN` | 401 | social-login | Ask the user to try again |
-| `ACCOUNT_DISABLED` | 403 | social-login | Show the message; the account is switched off |
+| `ACCOUNT_TYPE_REQUIRED` | 422 | social-login | New user: ask Personal / Business (and company name), then send the same id_token again with `account_type` (section 4) |
+| `ACCOUNT_DISABLED` | 403 | social-login | Show the message; StorageKeys switched the account off |
 | `SOCIAL_EMAIL_REQUIRED` | 422 | social-login | The provider did not share a verified email |
 | `SOCIAL_LOGIN_NOT_CONFIGURED` | 503 | social-login | Hide or disable that button |
 | `PASSWORD_ALREADY_SET` | 409 | set-password | Show "Change password" instead |
