@@ -136,10 +136,12 @@ class CustomerHomeController extends Controller
             }
 
         } catch (\Throwable $th) {
+            \Illuminate\Support\Facades\Log::error('Customer app profile error', ['error' => $th->getMessage()]);
 
             return response()->json([
                 'status' => false,
-                'message' => $th->getMessage()
+                'message' => 'Something went wrong. Please try again.',
+                'error_code' => 'SERVER_ERROR',
             ], 500);
 
         }
@@ -210,10 +212,12 @@ class CustomerHomeController extends Controller
             }
 
         } catch (\Throwable $th) {
+            \Illuminate\Support\Facades\Log::error('Customer app profile error', ['error' => $th->getMessage()]);
 
             return response()->json([
                 'status' => false,
-                'message' => $th->getMessage()
+                'message' => 'Something went wrong. Please try again.',
+                'error_code' => 'SERVER_ERROR',
             ], 500);
 
         }

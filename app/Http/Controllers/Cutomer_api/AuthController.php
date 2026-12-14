@@ -66,10 +66,12 @@ class AuthController extends Controller
             ], 200);
 
         } catch (\Throwable $th) {
+            Log::error('Customer app auth error', ['error' => $th->getMessage()]);
 
             return response()->json([
                 'status' => false,
-                'message' => $th->getMessage()
+                'message' => 'Something went wrong. Please try again.',
+                'error_code' => 'SERVER_ERROR',
             ], 500);
 
         }
@@ -94,10 +96,12 @@ class AuthController extends Controller
             ], 200);
 
         } catch (\Throwable $th) {
+            Log::error('Customer app auth error', ['error' => $th->getMessage()]);
 
             return response()->json([
                 'status' => false,
-                'message' => $th->getMessage()
+                'message' => 'Something went wrong. Please try again.',
+                'error_code' => 'SERVER_ERROR',
             ], 500);
 
         }
@@ -137,9 +141,12 @@ class AuthController extends Controller
             ], 200);
 
         } catch (\Throwable $th) {
+            Log::error('Customer app auth error', ['error' => $th->getMessage()]);
+
             return response()->json([
                 'status' => false,
-                'message' => $th->getMessage()
+                'message' => 'Something went wrong. Please try again.',
+                'error_code' => 'SERVER_ERROR',
             ], 500);
         }
     }
@@ -333,9 +340,12 @@ class AuthController extends Controller
             ], 200);
 
         } catch (\Throwable $th) {
+            Log::error('Customer app auth error', ['error' => $th->getMessage()]);
+
             return response()->json([
                 'status' => false,
-                'message' => $th->getMessage(),
+                'message' => 'Something went wrong. Please try again.',
+                'error_code' => 'SERVER_ERROR',
             ], 500);
         }
     }
@@ -382,10 +392,12 @@ class AuthController extends Controller
             ], 200);
 
         } catch (\Throwable $th) {
+            Log::error('Customer app auth error', ['error' => $th->getMessage()]);
 
             return response()->json([
                 'status' => false,
-                'message' => $th->getMessage()
+                'message' => 'Something went wrong. Please try again.',
+                'error_code' => 'SERVER_ERROR',
             ], 500);
 
         }
@@ -597,9 +609,12 @@ class AuthController extends Controller
             ], 200);
 
         } catch (\Throwable $th) {
+            Log::error('Customer app auth error', ['error' => $th->getMessage()]);
+
             return response()->json([
                 'status' => false,
-                'message' => $th->getMessage(),
+                'message' => 'Something went wrong. Please try again.',
+                'error_code' => 'SERVER_ERROR',
             ], 500);
         }
     }
