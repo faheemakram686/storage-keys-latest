@@ -487,7 +487,35 @@ class CustomerAppApiTest extends BaseTestCase
 
         $this->asCustomer($contact)->postJson('/customer-api/update-profile', [
             'first_name' => 'A', 'last_name' => 'B', 'email' => $otherContact->email, 'phone' => '0501234567',
-        ])->assertStatus(401)->assertJsonStructure(['errors' => ['email']]);
+        ])->assertStatus(422)->assertJsonStructure(['errors' => ['email']]);
+    }
+
+    /** @test */
+    public function update_profile_works_without_a_phone_and_refuses_another_accounts_number()
+    {
+        $tail = $this->uniquePhoneTail();
+        [$customer, $contact] = $this->makeCustomer(['phone' => '+971 50 ' . $tail]);
+        [, $other] = $this->makeCustomer(['phone' => '+971 55 ' . $tail]);
+
+        // Company edit without a phone keeps the saved number.
+        $this->asCustomer($contact)->postJson('/customer-api/update-profile', [
+            'first_name' => 'Ahmed', 'last_name' => 'Ali', 'email' => $contact->email, 'company_name' => 'Ali Trading LLC',
+        ])->assertOk()->assertJsonPath('user.phone', '+971 50 ' . $tail)->assertJsonPath('user.customer.company_name', 'Ali Trading LLC');
+        $this->assertSame('+971 50 ' . $tail, $customer->fresh()->phone);
+
+        // A customer without any phone can edit too.
+        [, $noPhone] = $this->makeCustomer();
+        $this->app['auth']->forgetGuards();
+        $this->asCustomer($noPhone)->postJson('/customer-api/update-profile', [
+            'first_name' => 'No', 'last_name' => 'Phone', 'email' => $noPhone->email, 'city' => 'Dubai',
+        ])->assertOk()->assertJsonPath('user.phone', null);
+
+        // Another account's number is refused with 422.
+        $this->app['auth']->forgetGuards();
+        $this->asCustomer($contact)->postJson('/customer-api/update-profile', [
+            'first_name' => 'Ahmed', 'last_name' => 'Ali', 'email' => $contact->email, 'phone' => '055' . $tail,
+        ])->assertStatus(422)->assertJsonStructure(['errors' => ['phone']]);
+        $this->assertSame('+971 55 ' . $tail, $other->fresh()->phone);
     }
 
     // --------------------------------------------------------- set password

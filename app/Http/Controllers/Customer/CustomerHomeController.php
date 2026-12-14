@@ -162,7 +162,12 @@ class CustomerHomeController extends Controller
                         \Illuminate\Validation\Rule::unique('contacts', 'email')
                             ->ignore(Auth::user()->id)
                             ->where('is_deleted', 0)],
-                    'phone' => ['required', 'string', 'max:40'],
+                    // Optional: when it is not sent, the saved number stays.
+                    'phone' => ['nullable', 'string', 'max:40', function ($attribute, $value, $fail) {
+                        if (filled($value) && \App\Services\Auth\PhoneNumbers::usedByAnotherAccount((string) $value, (int) Auth::user()->id)) {
+                            $fail('This mobile number is already used by another account.');
+                        }
+                    }],
                     'company_name' => ['nullable', 'string', 'max:150'],
                     'city' => ['nullable', 'string', 'max:100'],
                     'address' => ['nullable', 'string', 'max:255'],
@@ -173,10 +178,11 @@ class CustomerHomeController extends Controller
                     'status' => false,
                     'message' => 'validation error',
                     'errors' => $validateUser->errors()
-                ], 401);
+                ], 422); // not 401: a 401 makes the app think the customer was signed out
             }
 
             $contact=Contact::find(Auth::user()->id);
+            $phone = filled($request->phone) ? (string) $request->phone : (string) $contact->phone;
             $contact->first_name = $request->first_name;
             $contact->last_name = $request->last_name;
             $contact->email = $request->email;
@@ -184,16 +190,16 @@ class CustomerHomeController extends Controller
             if ($contact->phone_verified_at
                 && !\App\Services\Auth\PhoneNumbers::matches(
                     \App\Services\Auth\PhoneNumbers::digits((string) $contact->phone),
-                    \App\Services\Auth\PhoneNumbers::digits((string) $request->phone)
+                    \App\Services\Auth\PhoneNumbers::digits($phone)
                 )) {
                 $contact->phone_verified_at = null;
             }
-            $contact->phone = $request->phone;
+            $contact->phone = $phone !== '' ? $phone : null;
             if($contact->save()){
                 if ($contact->contact_type === 'primary' || $contact->contact_type === 'Primary') {
                     $customerFields = [
                         'email' => $request->email,
-                        'phone' => $request->phone,
+                        'phone' => $phone !== '' ? $phone : null,
                         'customer_name' => trim($request->first_name . ' ' . $request->last_name),
                     ];
                     // Company, city and address change only when the app sends them.
