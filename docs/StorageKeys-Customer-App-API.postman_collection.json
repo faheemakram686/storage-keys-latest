@@ -2453,7 +2453,7 @@
                 "pay"
               ]
             },
-            "description": "Open payment_url in a WebView, then call Verify payment. Saves order_reference.",
+            "description": "return_to=app: open payment_url in Safari / a Chrome Custom Tab; the app comes back via storagekeys://payment-result. Then call Verify payment. Saves order_reference.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -2466,7 +2466,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"method\": \"card\"\n}",
+              "raw": "{\n  \"method\": \"card\",\n  \"return_to\": \"app\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

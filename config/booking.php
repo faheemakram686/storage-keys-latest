@@ -41,6 +41,11 @@ return [
         explode(',', (string) env('BOOKING_PAYMENT_METHODS', 'card'))
     ))),
 
+    // Where the payment return page sends the shopper when the app paid with
+    // return_to=app (Safari / Chrome Custom Tab). The page adds booking_id,
+    // status and order_reference. Must match the scheme the app registers.
+    'app_return_url' => env('BOOKING_APP_RETURN_URL', 'storagekeys://payment-result'),
+
     // Contract template used for the agreement text. Empty = newest active template.
     'contract_template_id' => env('BOOKING_CONTRACT_TEMPLATE_ID'),
 

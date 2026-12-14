@@ -850,6 +850,7 @@ class BookingService
 
         $validator = Validator::make($input, [
             'method' => 'required|string|in:' . implode(',', array_keys(self::PAID_VIA)),
+            'return_to' => 'nullable|string|in:webview,app',
         ]);
         if ($validator->fails()) {
             throw BookingException::validation($validator->errors()->toArray());
@@ -896,11 +897,21 @@ class BookingService
             throw new BookingException(422, 'Customer details are missing for this booking.', 'CUSTOMER_MISSING');
         }
 
-        $response = $this->gateway->createOrder($balance, $this->pricing->currency(), 1, $invoice->customer, [
+        $orderOptions = [
             'merchant_order_reference' => $this->gateway->uniqueMerchantOrderReference($invoice->invoice_no, (int) $invoice->id),
             'cancel_url' => url('invoice-to-customer/' . hashid_encode($invoice->id)),
             'include_saved_card' => false,
-        ]);
+        ];
+        // return_to=app: the page is opened in Safari / a Chrome Custom Tab (needed
+        // for Apple Pay and Google Pay), so N-Genius returns to a page that
+        // confirms the payment and opens the app again.
+        if (($input['return_to'] ?? null) === 'app') {
+            $returnUrl = url('customer-api/booking/' . $booking->id . '/payment-return');
+            $orderOptions['redirect_url'] = $returnUrl;
+            $orderOptions['cancel_url'] = $returnUrl . '?cancelled=1';
+        }
+
+        $response = $this->gateway->createOrder($balance, $this->pricing->currency(), 1, $invoice->customer, $orderOptions);
 
         $paymentUrl = $response['_links']['payment']['href'] ?? null;
         $orderReference = (string) ($response['reference'] ?? '');
@@ -925,6 +936,58 @@ class BookingService
             'order_reference' => $orderReference,
             'hold_expires_at' => $this->iso($booking->hold_expires_at),
         ];
+    }
+
+    /**
+     * N-Genius sends the shopper here after paying in Safari / a Chrome Custom
+     * Tab. Confirms the payment with N-Genius (the reference must belong to the
+     * booking) and gives the status for the app's deep link: paid, pending,
+     * failed, cancelled or unknown. The app still calls verify-payment.
+     *
+     * @return array{booking_id:int,status:string,order_reference:string}
+     */
+    public function paymentReturn(int $bookingId, string $reference, bool $cancelled): array
+    {
+        $result = ['booking_id' => $bookingId, 'status' => 'unknown', 'order_reference' => ''];
+
+        $booking = Booking::query()->find($bookingId);
+        if (!$booking || !$booking->invoice_id) {
+            return $result;
+        }
+        if ($booking->status === Booking::STATUS_ACTIVE) {
+            return ['status' => 'paid'] + $result;
+        }
+        if ($cancelled && $reference === '') {
+            return ['status' => 'cancelled'] + $result;
+        }
+
+        $attempt = $reference !== '' ? InvoicePaymentAttempt::findByOrderReference($reference) : null;
+        if (!$attempt || (int) $attempt->invoice_id !== (int) $booking->invoice_id) {
+            return $result;
+        }
+        $result['order_reference'] = $reference;
+
+        if ($booking->status !== Booking::STATUS_AWAITING_PAYMENT) {
+            return $result;
+        }
+
+        try {
+            $state = $this->confirmWithGateway($booking, 'Paid via mobile app booking (N-Genius, verified)', $reference);
+            if ($state['paid']) {
+                $this->activate($booking);
+
+                return ['status' => 'paid'] + $result;
+            }
+            if ($state['error'] || $state['pending']) {
+                return ['status' => 'pending'] + $result;
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Booking payment return could not confirm', ['booking_id' => $bookingId, 'error' => $e->getMessage()]);
+
+            return ['status' => 'pending'] + $result;
+        }
+
+        return ['status' => $cancelled ? 'cancelled' : 'failed'] + $result;
     }
 
     /** @throws BookingException */

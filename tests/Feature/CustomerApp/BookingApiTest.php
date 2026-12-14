@@ -624,6 +624,71 @@ class BookingApiTest extends BaseTestCase
     }
 
     /** @test */
+    public function an_app_payment_in_the_browser_returns_to_the_app_through_its_deep_link()
+    {
+        Config::set('booking.payment_methods', ['card', 'apple_pay', 'google_pay']);
+        Config::set('booking.app_return_url', 'storagekeys://payment-result');
+        [, $contact] = $this->makeCustomer();
+        $id = $this->signedBooking($contact);
+
+        $this->getJson('/customer-api/booking/config')->assertOk()
+            ->assertJsonPath('payment_methods', ['card', 'apple_pay', 'google_pay']);
+
+        $this->asCustomer($contact)->postJson("/customer-api/booking/{$id}/pay", ['method' => 'apple_pay', 'return_to' => 'browser'])
+            ->assertStatus(422)->assertJsonStructure(['errors' => ['return_to']]);
+
+        $pay = $this->asCustomer($contact)->postJson("/customer-api/booking/{$id}/pay", ['method' => 'apple_pay', 'return_to' => 'app'])
+            ->assertOk()->assertJsonPath('method', 'apple_pay')->json();
+
+        // N-Genius is told to come back to the booking's return page.
+        Http::assertSent(function ($request) use ($id) {
+            if ($request->method() !== 'POST' || !str_contains($request->url(), '/orders')) {
+                return false;
+            }
+            $attrs = $request->data()['merchantAttributes'] ?? [];
+
+            return str_ends_with($attrs['redirectUrl'] ?? '', "/customer-api/booking/{$id}/payment-return")
+                && str_ends_with($attrs['cancelUrl'] ?? '', "/customer-api/booking/{$id}/payment-return?cancelled=1");
+        });
+
+        $this->flushHeaders();
+        $this->app['auth']->forgetGuards();
+        $deepLink = fn (string $query) => e('storagekeys://payment-result?booking_id=' . $id . $query);
+
+        // A reference from another booking tells nothing.
+        $this->get("/customer-api/booking/{$id}/payment-return?ref=someone-elses")
+            ->assertOk()->assertSee($deepLink('&status=unknown'), false);
+
+        // Cancelled on the payment page.
+        $this->get("/customer-api/booking/{$id}/payment-return?cancelled=1")
+            ->assertOk()->assertSee($deepLink('&status=cancelled'), false);
+
+        // Back without paying: N-Genius still says STARTED, so the app checks with verify-payment.
+        $this->get("/customer-api/booking/{$id}/payment-return?ref=" . $pay['order_reference'])
+            ->assertOk()->assertSee($deepLink('&status=pending&order_reference=' . $pay['order_reference']), false);
+        $this->assertSame(Booking::STATUS_AWAITING_PAYMENT, Booking::find($id)->status);
+
+        // Paid: the page confirms the payment itself, before the app asks.
+        $this->orderPaid = true;
+        $this->orderMinor = 868875;
+        $this->get("/customer-api/booking/{$id}/payment-return?ref=" . $pay['order_reference'])
+            ->assertOk()
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertSee('Payment received')
+            ->assertSee($deepLink('&status=paid&order_reference=' . $pay['order_reference']), false);
+        $this->assertSame(Booking::STATUS_ACTIVE, Booking::find($id)->status);
+        $this->assertSame(1, Payment::where('invoice_id', Booking::find($id)->invoice_id)->where('is_deleted', 0)->count());
+
+        $this->asCustomer($contact)->postJson("/customer-api/booking/{$id}/verify-payment", ['order_reference' => $pay['order_reference']])
+            ->assertOk()->assertJsonPath('paid', true)->assertJsonPath('paid_via', 'Apple Pay');
+        $this->assertSame(1, Payment::where('invoice_id', Booking::find($id)->invoice_id)->where('is_deleted', 0)->count());
+
+        // An unknown booking.
+        $this->get('/customer-api/booking/999999999/payment-return?ref=x')
+            ->assertOk()->assertSee(e('storagekeys://payment-result?booking_id=999999999&status=unknown'), false);
+    }
+
+    /** @test */
     public function paying_before_signing_is_refused()
     {
         [, $contact] = $this->makeCustomer();

@@ -1,6 +1,6 @@
 # StorageKeys Customer App — Complete API Guide
 
-For the mobile app developer · Version 1.5 · 14 December 2026
+For the mobile app developer · Version 1.6 · 14 December 2026
 
 This guide covers every backend API the StorageKeys customer app needs: sign up, sign in (email, phone, Google, Apple), home, contracts, invoices, payments (N-Genius), orders, profile, move-in / move-out, booking a unit or locker inside the app (section 14, new in v1.1) and account deletion. All examples are real responses from the server, shortened where marked with `…`. Section 19 is a checklist for handling responses, error codes and empty (`null`) fields in the app.
 
@@ -773,17 +773,29 @@ Response: { "signed": true, "booking_id": 40, "status": "awaiting_payment", "con
 #### `POST /booking/{id}/pay` (New)
 
 ```
-Request:  { "method": "card" }
+Request:  { "method": "card", "return_to": "app" }
 Response: { "booking_id": 40, "invoice_id": 132, "amount": 8688.75, "currency": "AED", "method": "card",
             "payment_url": "https://paypage.ngenius-payments.com/?code=…",
             "order_reference": "3f6b1e2a-…", "hold_expires_at": "2026-12-11T10:51:09Z" }
 ```
 
+`method`: one of `config.payment_methods` (`card`, `apple_pay`, `google_pay`, `samsung_pay`); any other returns 422. Every method opens the same N-Genius page, which shows the wallet buttons the outlet has switched on. `return_to` (optional): `webview` (default) or `app`.
+
+**With `return_to: "app"` (recommended; needed for Apple Pay and Google Pay):**
+
+1. Open `payment_url` in the system browser sheet: `ASWebAuthenticationSession` or `SFSafariViewController` on iOS, a Chrome Custom Tab on Android. Wallets do not work in an embedded WebView.
+2. After the payment (or Cancel), N-Genius opens the server page `/customer-api/booking/{id}/payment-return`. It confirms the payment with N-Genius and opens the app at `storagekeys://payment-result?booking_id=40&status=paid&order_reference=3f6b1e2a-…`. It also shows a "Return to the app" button.
+3. `status`: `paid`, `pending`, `failed`, `cancelled` or `unknown`. It is only a hint: always call `verify-payment` and show its answer.
+
+Register the URL scheme `storagekeys` in the app (iOS `CFBundleURLTypes`, Android intent filter for `storagekeys://payment-result`). With `ASWebAuthenticationSession`, use `callbackURLScheme: "storagekeys"`. The return address is a server setting; ask the backend team before using another scheme.
+
+**Without `return_to` (WebView, works for cards only):**
+
 1. Open `payment_url` in a WebView. Card details are entered on the N-Genius page, never in the app.
 2. Close the WebView when its URL contains `/redirect-response` (finished) or `/invoice-to-customer/` (cancelled), the same as section 9.
 3. Call `verify-payment`.
 
-The whole booking period is charged at once (for example 6 months). The custom card form in the design becomes a "Pay by card" button. Apple Pay, Google Pay and Samsung Pay are not offered yet: show only what `config.payment_methods` lists. Any other method returns 422.
+The whole booking period is charged at once (for example 6 months). The custom card form in the design becomes a "Pay by card" button, plus one button per wallet in `config.payment_methods`. Show only what that list contains: it is `["card"]` until Network International switches the wallets on for the StorageKeys outlet.
 
 #### `POST /booking/{id}/verify-payment` (New)
 
@@ -933,7 +945,7 @@ Over the limit the server answers **429** with a `Retry-After` header (seconds).
 | `/order-list` | New `order_items`. The list now always uses the signed-in customer; sending `customer_id` is no longer needed. |
 | `/update-profile` | `id` optional; new `company_name`, `city`, `address`; email must not belong to another account |
 | `/move-out-request` | Saved as a real move-out (`type: move_out`); refused with 422 while the contract has unpaid invoices |
-| New in v1.3 | `/move-request/cancel` and `progress` on `/move-requests`. `user.has_password` in login and social-login. `/reset-password`: 409 `PASSWORD_NOT_SET`. `/customer/register`: duplicate phone refused. `/contract-detail`: `signature_url`. `/booking?status=open`. **v1.5:** `/customer/social-login` asks for `account_type` (and `company_name` for Business) before creating a new account: 422 `ACCOUNT_TYPE_REQUIRED`. Unit `size_sqft` now comes from the unit's size name (for example "100 SQFT"). **v1.4:** the booking config, warehouses, floors, units and quote work without a token (guest booking form). `/sign-contract`: 409 `ALREADY_SIGNED`, 422 for a signature that is not an image. `/upload-estimate-documents`: only PDF, image or Word files. |
+| New in v1.3 | **v1.6:** `/booking/{id}/pay` takes `return_to: "app"`: pay in Safari / a Chrome Custom Tab (needed for Apple Pay and Google Pay) and come back through `storagekeys://payment-result`. Email/password login no longer signs in a customer deleted by StorageKeys. `/move-request/cancel` and `progress` on `/move-requests`. `user.has_password` in login and social-login. `/reset-password`: 409 `PASSWORD_NOT_SET`. `/customer/register`: duplicate phone refused. `/contract-detail`: `signature_url`. `/booking?status=open`. **v1.5:** `/customer/social-login` asks for `account_type` (and `company_name` for Business) before creating a new account: 422 `ACCOUNT_TYPE_REQUIRED`. Unit `size_sqft` now comes from the unit's size name (for example "100 SQFT"). **v1.4:** the booking config, warehouses, floors, units and quote work without a token (guest booking form). `/sign-contract`: 409 `ALREADY_SIGNED`, 422 for a signature that is not an image. `/upload-estimate-documents`: only PDF, image or Word files. |
 | New in v1.2 | `/customer/social-login`: `is_new_user`, 403 `ACCOUNT_DISABLED`. `/customer/login` and `/profile`: `has_password`. `/delete-account`: `confirm` for accounts without a password, `apple_authorization_code`. |
 | New in v1.1 | The 15 in-app booking endpoints under `/booking` (section 14) |
 | New endpoints | `/customer/social-login`, `/set-password`, `/logout`, `/contract-detail`, `/contract-pdf/{id}`, `/invoice-detail`, `/invoice-pdf/{id}`, `/pending-invoices`, `/move-requests` |

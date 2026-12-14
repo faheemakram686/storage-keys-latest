@@ -161,7 +161,34 @@ class BookingController extends Controller
     {
         return $this->run(fn () => $this->bookings->pay($this->booking($request, $id), [
             'method' => $request->input('method', 'card'),
+            'return_to' => $request->input('return_to'),
         ]));
+    }
+
+    /**
+     * Public page N-Genius opens after a payment started with return_to=app.
+     * It confirms the payment and sends the shopper back to the app.
+     */
+    public function paymentReturn(Request $request, $id)
+    {
+        $ref = (string) $request->query('ref', '');
+        if (!preg_match('/^[A-Za-z0-9_-]{1,100}$/', $ref)) {
+            $ref = '';
+        }
+
+        $result = $this->bookings->paymentReturn((int) $id, $ref, $request->boolean('cancelled'));
+
+        $base = (string) config('booking.app_return_url', 'storagekeys://payment-result');
+        $appUrl = $base . (str_contains($base, '?') ? '&' : '?') . http_build_query(array_filter([
+            'booking_id' => $result['booking_id'],
+            'status' => $result['status'],
+            'order_reference' => $result['order_reference'],
+        ], fn ($v) => $v !== '' && $v !== null));
+
+        return response()
+            ->view('booking.app-payment-return', ['appUrl' => $appUrl, 'status' => $result['status']])
+            ->header('Cache-Control', 'no-store')
+            ->header('Referrer-Policy', 'no-referrer');
     }
 
     public function verifyPayment(Request $request, $id): JsonResponse

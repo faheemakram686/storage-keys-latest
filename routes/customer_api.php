@@ -50,6 +50,9 @@ Route::prefix('booking')->middleware('throttle:60,1,customer-booking-public')->g
     Route::get('/warehouses/{id}/floors', [BookingController::class, 'floors'])->whereNumber('id');
     Route::get('/warehouses/{id}/units', [BookingController::class, 'units'])->whereNumber('id');
     Route::post('/quote', [BookingController::class, 'quote']);
+    // N-Genius returns here after an app payment opened with return_to=app;
+    // the page opens the app again through its deep link.
+    Route::get('/{id}/payment-return', [BookingController::class, 'paymentReturn'])->whereNumber('id');
 });
 
 

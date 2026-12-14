@@ -52,7 +52,11 @@ class NgeniusPaymentService
             $billing['last_name'] = '-';
         }
 
-        $resolvedRedirectUrl = $this->resolveRedirectUrl($redirectUrl !== null);
+        // A caller may send the shopper to its own return page (e.g. the app's booking return).
+        $customRedirect = $this->normalizeRedirectUrl(trim((string) ($options['redirect_url'] ?? '')));
+        $resolvedRedirectUrl = $customRedirect && $this->isUsableRedirectUrl($customRedirect, !app()->environment('production'))
+            ? $customRedirect
+            : $this->resolveRedirectUrl($redirectUrl !== null);
         if (!$resolvedRedirectUrl) {
             Log::error('Ngenius redirect URL could not be resolved', [
                 'app_url' => config('app.url'),
