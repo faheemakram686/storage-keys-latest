@@ -133,7 +133,10 @@ class BookingService
                 if ($state['paid']) {
                     return $this->activate($booking);
                 }
-                if ($state['pending'] && Carbon::parse($booking->payment_started_at)->gt(now()->subDay())) {
+                // Still running, or N-Genius did not answer: the customer may have paid,
+                // so keep the units and ask again on the next run, for up to a day.
+                if (($state['pending'] || $state['error'])
+                    && Carbon::parse($booking->payment_started_at)->gt(now()->subDay())) {
                     return $booking;
                 }
             }

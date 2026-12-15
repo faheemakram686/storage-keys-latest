@@ -37,6 +37,7 @@ class BookingApiTest extends BaseTestCase
     private string $stamp;
     private array $w;          // warehouse fixture ids
     private bool $orderPaid = false;
+    private bool $gatewayDown = false;
     private int $orderMinor = 0;
     private string $orderRef = '';
 
@@ -822,6 +823,46 @@ class BookingApiTest extends BaseTestCase
     }
 
     /** @test */
+    public function a_started_payment_keeps_the_units_while_the_gateway_does_not_answer()
+    {
+        [, $contact] = $this->makeCustomer();
+        $id = $this->signedBooking($contact);
+        $this->asCustomer($contact)->postJson("/customer-api/booking/{$id}/pay", ['method' => 'card'])->assertOk();
+        $holdOver = ['hold_expires_at' => now()->subMinute(), 'payment_started_at' => now()->subHours(3)];
+        Booking::whereKey($id)->update($holdOver);
+
+        // The customer paid, but N-Genius is down when the hold runs out.
+        $this->gatewayDown = true;
+        $this->artisan('booking:expire-holds')->assertExitCode(0);
+        $booking = Booking::find($id);
+        $this->assertSame('awaiting_payment', $booking->status);
+        $this->assertSame(0, (int) DB::table('invoices')->where('id', $booking->invoice_id)->value('is_deleted'));
+        $this->assertSame(StorageUnitStatus::BOOKED_NOT_PAID, StorageUnit::find($this->w['u1'])->status);
+
+        // N-Genius answers again: the payment is found and the booking goes active.
+        $this->gatewayDown = false;
+        $this->orderPaid = true;
+        $this->orderMinor = 868875;
+        $this->artisan('booking:expire-holds')->assertExitCode(0);
+        $this->assertSame('active', Booking::find($id)->status);
+    }
+
+    /** @test */
+    public function an_unanswered_payment_is_released_after_a_day()
+    {
+        [, $contact] = $this->makeCustomer();
+        $id = $this->signedBooking($contact);
+        $this->asCustomer($contact)->postJson("/customer-api/booking/{$id}/pay", ['method' => 'card'])->assertOk();
+        Booking::whereKey($id)->update(['hold_expires_at' => now()->subMinute(), 'payment_started_at' => now()->subHours(25)]);
+
+        $this->gatewayDown = true;
+        $this->artisan('booking:expire-holds')->assertExitCode(0);
+
+        $this->assertSame('expired', Booking::find($id)->status);
+        $this->assertSame(StorageUnitStatus::VACANT, StorageUnit::find($this->w['u1'])->status);
+    }
+
+    /** @test */
     public function cancelling_releases_the_units()
     {
         [, $contact] = $this->makeCustomer();
@@ -1001,6 +1042,10 @@ class BookingApiTest extends BaseTestCase
                     'reference' => $this->orderRef,
                     '_links' => ['payment' => ['href' => 'https://paypage.sandbox.ngenius-payments.com/?code=abc']],
                 ], 200);
+            }
+
+            if ($this->gatewayDown) {
+                return Http::response(['message' => 'Service unavailable'], 503);
             }
 
             if (str_contains($url, '/orders/' . $this->orderRef)) {
