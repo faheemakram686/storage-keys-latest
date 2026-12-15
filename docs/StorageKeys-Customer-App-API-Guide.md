@@ -993,7 +993,7 @@ Over the limit the server answers **429** with a `Retry-After` header (seconds).
 3. **Known case:** the body has `error_code` (or `code` on `/booking` endpoints). Handle it with the table below.
 4. **Anything else:** show `message`.
 
-Old endpoints that return form errors as **401**: `customer/register`, `customer/verify-otp`, `customer/resend-otp`, `customer/login`, `customer/forgot-password`, `update-profile`, `reset-password`, `move-in-request`, `move-out-request`. Every other endpoint uses **422**.
+Old endpoints that return form errors as **401**: `customer/register`, `customer/verify-otp`, `customer/resend-otp`, `customer/login`, `customer/forgot-password`, `reset-password`, `move-in-request`, `move-out-request`. Every other endpoint uses **422** (`update-profile` too, since v1.7).
 
 ### Error codes
 
