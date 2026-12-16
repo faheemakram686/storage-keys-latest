@@ -29,7 +29,7 @@
         <div class="pv-foot-links">
           <a href="{{ url('/') }}">Home</a>
           <a href="{{ url('/about-us') }}">About Us</a>
-          <a href="{{ url('/storage-options') }}">Storage Options</a>
+          <a href="{{ url('/storage-options') }}">Storage Services</a>
           <a href="{{ url('/self-storage-dubai') }}">Storage in Dubai</a>
           <a href="{{ url('/self-storage-sharjah') }}">Storage in Sharjah</a>
           <a href="{{ url('/booking') }}">Booking</a>

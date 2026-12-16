@@ -77,7 +77,7 @@
         foreach ($megaGroups as $g) { foreach ($g['links'] as $l) { $megaSlugs[] = $l[0]; } }
       @endphp
       <div class="pv-has-sub pv-has-mega">
-        <a href="{{ url('/storage-options') }}" class="{{ request()->is(...$megaSlugs) ? 'active' : '' }}">Storage Options</a>
+        <a href="{{ url('/storage-options') }}" class="{{ request()->is(...$megaSlugs) ? 'active' : '' }}">Storage Services</a>
         <div class="pv-sub pv-mega">
           <div class="pv-mega-cols">
             @foreach($megaGroups as $group)
@@ -166,7 +166,7 @@
         <div class="ltn__utilize-menu">
             <ul>
                 <li><a href="{{ url('/') }}">Home</a></li>
-                <li><a href="{{ url('/storage-options') }}">Storage Options</a></li>
+                <li><a href="{{ url('/storage-options') }}">Storage Services</a></li>
                 <li><a href="{{ url('/shop') }}">Shop</a></li>
                 <li><a href="{{ url('/booking') }}">Booking</a></li>
                 <li><a href="{{ url('/blogs') }}">Blogs</a></li>
@@ -255,7 +255,7 @@
 </div> -->
 <!-- Utilize Cart Menu End -->
 
-{{-- Site nav: mobile menu button + "Storage Options" submenu --}}
+{{-- Site nav: mobile menu button + "Storage Services" submenu --}}
 <script>
 (function () {
     var MOBILE = '(max-width: 991px)';

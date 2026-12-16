@@ -10,7 +10,7 @@
     <!-- ============ HERO ============ -->
     <section class="ps-hero">
         <div class="sk-container">
-            <div class="ps-crumb"><a href="{{ url('/') }}">Home</a> <i class="fas fa-chevron-right"></i> <a href="{{ url('/storage-options') }}">Storage Solutions</a> <i class="fas fa-chevron-right"></i> <span>Furniture Storage</span></div>
+            <div class="ps-crumb"><a href="{{ url('/') }}">Home</a> <i class="fas fa-chevron-right"></i> <a href="{{ url('/storage-options') }}">Storage Services</a> <i class="fas fa-chevron-right"></i> <span>Furniture Storage</span></div>
             <span class="sk-eyebrow" style="color:#ffcf9e;">Furniture Storage</span>
             <h1>Furniture Storage in <span>Dubai &amp; Sharjah</span></h1>
             <p class="lead">Flexible furniture storage for homes and businesses, available for short- and long-term needs.</p>

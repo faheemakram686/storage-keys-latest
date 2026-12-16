@@ -11,7 +11,7 @@
     <!-- ============ HERO ============ -->
     <section class="ps-hero">
         <div class="sk-container">
-            <div class="ps-crumb"><a href="{{ url('/') }}">Home</a> <i class="fas fa-chevron-right"></i> <a href="{{ url('/storage-options') }}">Storage Solutions</a> <i class="fas fa-chevron-right"></i> <span>Personal Storage</span></div>
+            <div class="ps-crumb"><a href="{{ url('/') }}">Home</a> <i class="fas fa-chevron-right"></i> <a href="{{ url('/storage-options') }}">Storage Services</a> <i class="fas fa-chevron-right"></i> <span>Personal Storage</span></div>
             <span class="sk-eyebrow" style="color:#ffcf9e;">Personal Storage</span>
             <h1>Personal Storage Solutions in <span>Dubai &amp; Sharjah</span></h1>
             <p class="lead">Create more space at home with flexible personal storage in Dubai and Sharjah. Whether you're moving, renovating or travelling, Storage Keys keeps your belongings safe, secure and easily accessible.</p>

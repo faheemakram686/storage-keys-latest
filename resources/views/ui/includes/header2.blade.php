@@ -81,7 +81,7 @@
                                 <ul>
                                     <li><a href="{{ url('/') }}">Home</a></li>
                                     <li><a href="{{ url('/about-us') }}">About Us</a></li>
-                                    <li><a href="{{ url('/storage-options') }}">Storage Options</a></li>
+                                    <li><a href="{{ url('/storage-options') }}">Storage Services</a></li>
                                     <li><a href="{{ url('/shop') }}">Shop</a></li>
                                     <li><a href="{{ url('/booking') }}">Booking</a></li>
                                     <li><a href="{{ url('/blogs') }}">Blogs</a></li>
@@ -208,7 +208,7 @@
         <div class="ltn__utilize-menu">
             <ul>
                 <li><a href="{{ url('/') }}">Home</a></li>
-                <li><a href="{{ url('/storage-options') }}">Storage Options</a></li>
+                <li><a href="{{ url('/storage-options') }}">Storage Services</a></li>
                 <li><a href="{{ url('/shop') }}">Shop</a></li>
                 <li><a href="{{ url('/booking') }}">Booking</a></li>
                 <li><a href="{{ url('/blogs') }}">Blogs</a></li>

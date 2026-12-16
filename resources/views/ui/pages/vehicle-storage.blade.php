@@ -10,7 +10,7 @@
         <div class="sk-container">
             <div class="vh-crumb">
                 <a href="{{ url('/') }}">Home</a> <i class="fas fa-chevron-right"></i>
-                <a href="{{ url('/storage-options') }}">Storage Solutions</a> <i class="fas fa-chevron-right"></i>
+                <a href="{{ url('/storage-options') }}">Storage Services</a> <i class="fas fa-chevron-right"></i>
                 <span>Vehicle Storage</span>
             </div>
             <span class="sk-eyebrow sk-eyebrow--light">Vehicle Storage</span>

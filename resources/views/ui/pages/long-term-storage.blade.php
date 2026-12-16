@@ -9,7 +9,7 @@
 
     <section class="lt-hero">
         <div class="sk-container">
-            <div class="lt-crumb"><a href="{{ url('/') }}">Home</a> <i class="fas fa-chevron-right"></i> <a href="{{ url('/storage-options') }}">Storage Solutions</a> <i class="fas fa-chevron-right"></i> <span>Long Term Storage</span></div>
+            <div class="lt-crumb"><a href="{{ url('/') }}">Home</a> <i class="fas fa-chevron-right"></i> <a href="{{ url('/storage-options') }}">Storage Services</a> <i class="fas fa-chevron-right"></i> <span>Long Term Storage</span></div>
             <span class="sk-eyebrow sk-eyebrow--light">Long Term Storage</span>
             <h1>Long Term Storage in <span>Sharjah &amp; Dubai for Your Needs</span></h1>
             <p class="lead">Keep belongings you don't need every day in dedicated long term storage across Dubai and Sharjah. StorageKeys provides practical space for households, furniture, business stock and other suitable items — for extended periods.</p>

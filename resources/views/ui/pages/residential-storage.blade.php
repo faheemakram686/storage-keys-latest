@@ -17,7 +17,7 @@
             <div class="rs-crumb">
                 <a href="{{ url('/') }}">Home</a>
                 <i class="fas fa-chevron-right" aria-hidden="true"></i>
-                <a href="{{ url('/storage-options') }}">Storage Solutions</a>
+                <a href="{{ url('/storage-options') }}">Storage Services</a>
                 <i class="fas fa-chevron-right" aria-hidden="true"></i>
                 <span>Residential Storage</span>
             </div>

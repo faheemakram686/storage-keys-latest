@@ -9,7 +9,7 @@
     <!-- ============ HERO ============ -->
     <section class="svc-hero">
         <div class="sk-container">
-            <div class="svc-crumb"><a href="{{ url('/') }}">Home</a> <i class="fas fa-chevron-right"></i> <a href="{{ url('/storage-options') }}">Storage Solutions</a> <i class="fas fa-chevron-right"></i> <span>Moving Services</span></div>
+            <div class="svc-crumb"><a href="{{ url('/') }}">Home</a> <i class="fas fa-chevron-right"></i> <a href="{{ url('/storage-options') }}">Storage Services</a> <i class="fas fa-chevron-right"></i> <span>Moving Services</span></div>
             <div class="svc-hero-grid">
                 <div>
                     <span class="sk-eyebrow" style="color:#ffcf9e;">Moving &amp; Storage</span>

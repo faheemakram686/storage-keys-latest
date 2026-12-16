@@ -10,7 +10,7 @@
     <!-- ============ HERO ============ -->
     <section class="ps-hero">
         <div class="sk-container">
-            <div class="ps-crumb"><a href="{{ url('/') }}">Home</a> <i class="fas fa-chevron-right"></i> <a href="{{ url('/storage-options') }}">Storage Solutions</a> <i class="fas fa-chevron-right"></i> <span>Box Storage</span></div>
+            <div class="ps-crumb"><a href="{{ url('/') }}">Home</a> <i class="fas fa-chevron-right"></i> <a href="{{ url('/storage-options') }}">Storage Services</a> <i class="fas fa-chevron-right"></i> <span>Box Storage</span></div>
             <span class="sk-eyebrow" style="color:#ffcf9e;">Box Storage</span>
             <h1>Box Storage Solutions in <span>Dubai &amp; Sharjah</span></h1>
             <p class="lead">When you need a practical place to keep packed belongings, box storage provides a simple and flexible solution — without filling your home, office, or business premises with boxes.</p>
