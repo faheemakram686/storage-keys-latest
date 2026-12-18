@@ -56,7 +56,12 @@ class AppImageController extends Controller
         $keepPng = strtolower((string) $file->getClientOriginalExtension()) === 'png';
         $format = $keepPng ? 'png' : 'jpg';
 
-        $image = Image::make($file->getRealPath())->orientate();
+        $image = Image::make($file->getRealPath());
+        // Turning phone photos upright reads their Exif data, which needs PHP's
+        // exif extension. The live server has none, so skip it there.
+        if (function_exists('exif_read_data')) {
+            $image->orientate();
+        }
         $image->resize(self::MAX_SIDE, self::MAX_SIDE, function ($constraint) {
             $constraint->aspectRatio();
             $constraint->upsize();
