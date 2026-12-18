@@ -30,7 +30,22 @@ class SocialTokenVerifier
 
     public function isConfigured(string $provider): bool
     {
-        return isset(self::PROVIDERS[$provider]) && !empty(config(self::PROVIDERS[$provider]['config']));
+        return isset(self::PROVIDERS[$provider]) && !empty($this->clientIds($provider));
+    }
+
+    /** Client IDs a token may be issued for: the app's, plus the website's for Google. */
+    public function clientIds(string $provider): array
+    {
+        if (!isset(self::PROVIDERS[$provider])) {
+            return [];
+        }
+
+        $ids = (array) config(self::PROVIDERS[$provider]['config']);
+        if ($provider === ContactSocialAccount::PROVIDER_GOOGLE) {
+            $ids[] = (string) config('services.google_signin.web_client_id');
+        }
+
+        return array_values(array_unique(array_filter($ids)));
     }
 
     /**
@@ -60,7 +75,7 @@ class SocialTokenVerifier
         }
 
         $audiences = (array) ($claims['aud'] ?? []);
-        if (!array_intersect($audiences, (array) config($settings['config']))) {
+        if (!array_intersect($audiences, $this->clientIds($provider))) {
             throw new RuntimeException('ID token was not issued for this app.');
         }
 

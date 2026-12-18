@@ -11,6 +11,7 @@ use App\Http\Controllers\Auth\RegisteredUserController;
 use App\Http\Controllers\Auth\VerifyEmailController;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Backend\ContactController;
+use App\Http\Controllers\Auth\CustomerGoogleLoginController;
 use App\Http\Controllers\Auth\CustomerLoginController;
 use App\Http\Controllers\Auth\CustomerRegisterController;
 
@@ -38,6 +39,16 @@ Route::middleware('guest:contact')->group(function () {
 
     Route::post('/customer/login', [CustomerLoginController::class, 'customerLogin'])
         ->name('customer.login.post');
+
+    // "Continue with Google" on the website (same Google accounts as the app)
+    Route::post('customer/google', [CustomerGoogleLoginController::class, 'login'])
+        ->middleware('throttle:10,1')
+        ->name('customer.google');
+    Route::get('customer/google/account-type', [CustomerGoogleLoginController::class, 'accountTypeForm'])
+        ->name('customer.google.account-type');
+    Route::post('customer/google/account-type', [CustomerGoogleLoginController::class, 'createAccount'])
+        ->middleware('throttle:5,1')
+        ->name('customer.google.create');
 
     Route::get('customer/forgot-password', [CustomerPasswordResetController::class, 'create'])
         ->name('customer.password.request');

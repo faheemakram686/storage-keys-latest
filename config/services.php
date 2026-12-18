@@ -144,6 +144,10 @@ return [
 
     'google_signin' => [
         'client_ids' => array_values(array_filter(array_map('trim', explode(',', (string) env('GOOGLE_SIGNIN_CLIENT_IDS', ''))))),
+        // The "Web application" OAuth client used by the website's
+        // "Continue with Google" button. Its JavaScript origins must list
+        // https://storagekeys.com. Empty = the button is hidden.
+        'web_client_id' => trim((string) env('GOOGLE_SIGNIN_WEB_CLIENT_ID', '')),
     ],
     'apple_signin' => [
         // ID tokens from the iOS app carry the app's bundle ID as "aud".

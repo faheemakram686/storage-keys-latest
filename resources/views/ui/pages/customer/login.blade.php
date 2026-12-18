@@ -42,6 +42,8 @@
                         </div>
                     @endif
 
+                    @include('ui.partials.google-signin', ['context' => 'signin'])
+
                     <form method="POST" action="{{ route('customer.login.post') }}" class="ca-auth-form">
                         @csrf
                         <div class="ca-field">

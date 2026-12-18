@@ -616,3 +616,56 @@
         grid-template-columns: 1fr;
     }
 }
+
+/* "Continue with Google" (website) */
+.ca-social {
+    margin: 4px 0 18px;
+}
+
+.ca-google-btn {
+    display: flex;
+    justify-content: center;
+    min-height: 44px;
+}
+
+.ca-or {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 18px;
+    color: #8a909a;
+    font-size: 13px;
+}
+
+.ca-or::before,
+.ca-or::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: #e4e6ec;
+}
+
+.ca-google-who {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    margin-bottom: 18px;
+    border: 1px solid #e4e6ec;
+    border-radius: 12px;
+    background: #fafbfc;
+}
+
+.ca-google-who .fab {
+    font-size: 20px;
+    color: #4285f4;
+}
+
+.ca-google-who strong {
+    display: block;
+}
+
+.ca-google-who span {
+    color: #6b7280;
+    font-size: 13px;
+}

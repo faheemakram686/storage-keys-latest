@@ -45,6 +45,8 @@
                         </div>
                     @endif
 
+                    @include('ui.partials.google-signin', ['context' => 'signup'])
+
                     <form method="POST" action="{{ route('customer.register') }}" class="ca-auth-form" id="customerRegisterForm">
                         @csrf
                         {{-- Honeypot for bots — keep hidden and empty --}}
