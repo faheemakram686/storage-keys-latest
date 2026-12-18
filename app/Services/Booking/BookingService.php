@@ -5,6 +5,7 @@ namespace App\Services\Booking;
 use App\Http\Controllers\Backend\ContractController;
 use App\Models\Addon;
 use App\Models\AddonPriceEstimate;
+use App\Models\AppImage;
 use App\Models\Booking;
 use App\Models\BookingDocument;
 use App\Models\BookingUnit;
@@ -90,8 +91,20 @@ class BookingService
                 'mime' => array_values(config('booking.document_mimes', [])),
             ],
             'payment_methods' => $this->paymentMethods(),
+            'images' => $this->appImages(),
             'terms' => ['version' => $terms['version'], 'html' => $terms['html']],
         ];
+    }
+
+    /**
+     * Photos for the fixed app screens (Admin → App Images), as full URLs:
+     * login_background, home_banner, type_unit and type_locker.
+     *
+     * @return array<string, string>
+     */
+    private function appImages(): array
+    {
+        return AppImage::urls(array_keys(AppImage::SCREENS));
     }
 
     // ------------------------------------------------------------------

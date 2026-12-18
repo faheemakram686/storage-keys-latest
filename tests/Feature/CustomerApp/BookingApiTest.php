@@ -3,6 +3,7 @@
 namespace Tests\Feature\CustomerApp;
 
 use App\Enums\StorageUnitStatus;
+use App\Models\AppImage;
 use App\Models\Booking;
 use App\Models\Contact;
 use App\Models\Customer;
@@ -136,6 +137,39 @@ class BookingApiTest extends BaseTestCase
 
         $this->asCustomer($contact)->getJson('/customer-api/booking/warehouses/999999999/units')
             ->assertStatus(404)->assertJsonPath('code', 'NOT_FOUND');
+    }
+
+    /** @test */
+    public function app_images_come_from_admin_uploads_with_design_defaults()
+    {
+        [, $contact] = $this->makeCustomer();
+
+        // Nothing uploaded: the fixed screens show the design images, warehouses and floors none.
+        $images = $this->asCustomer($contact)->getJson('/customer-api/booking/config')->assertOk()->json('images');
+        $this->assertSame(['login_background', 'home_banner', 'type_unit', 'type_locker'], array_keys($images));
+        $this->assertStringEndsWith('/sk-assets/app/type-locker.jpg', $images['type_locker']);
+        foreach ($images as $url) {
+            $this->assertFileExists(public_path(parse_url($url, PHP_URL_PATH)));
+        }
+        $warehouse = collect($this->asCustomer($contact)->getJson('/customer-api/booking/warehouses')->json('data'))
+            ->firstWhere('id', $this->w['warehouse']);
+        $this->assertNull($warehouse['image_url']);
+        $this->assertNull($this->asCustomer($contact)
+            ->getJson("/customer-api/booking/warehouses/{$this->w['warehouse']}/floors?type=unit")->json('data.0.image_url'));
+
+        AppImage::create(['slot' => AppImage::warehouseSlot($this->w['warehouse']), 'path' => 'uploads/app-images/wh.jpg']);
+        AppImage::create(['slot' => AppImage::floorSlot($this->w['level']), 'path' => 'uploads/app-images/floor.jpg']);
+        AppImage::create(['slot' => 'type_locker', 'path' => 'uploads/app-images/locker.jpg']);
+
+        $warehouse = collect($this->asCustomer($contact)->getJson('/customer-api/booking/warehouses')->json('data'))
+            ->firstWhere('id', $this->w['warehouse']);
+        $this->assertSame(url('/storage/uploads/app-images/wh.jpg'), $warehouse['image_url']);
+        $this->asCustomer($contact)
+            ->getJson("/customer-api/booking/warehouses/{$this->w['warehouse']}/floors?type=unit")
+            ->assertJsonPath('data.0.image_url', url('/storage/uploads/app-images/floor.jpg'));
+        $this->asCustomer($contact)->getJson('/customer-api/booking/config')
+            ->assertJsonPath('images.type_locker', url('/storage/uploads/app-images/locker.jpg'))
+            ->assertJsonPath('images.type_unit', asset('sk-assets/app/type-unit.jpg'));
     }
 
     /** @test */

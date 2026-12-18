@@ -136,6 +136,11 @@ require __DIR__.'/auth.php';
     Route::any('edit-wh', [WarehouseController::class,'editWh']);
     Route::any('update-wh', [WarehouseController::class,'updateWh']);
 
+    // Photos the customer app shows (sign-in, home, booking, warehouses, floors)
+    Route::get('app-images', [Backend\AppImageController::class, 'index'])->middleware('can:view_warehouse')->name('app-images.index');
+    Route::post('app-images', [Backend\AppImageController::class, 'store'])->middleware('can:view_warehouse')->name('app-images.store');
+    Route::post('app-images/remove', [Backend\AppImageController::class, 'destroy'])->middleware('can:view_warehouse')->name('app-images.destroy');
+
     //storage-unit-leve routes
     Route::any('storage-unit-level', [StorageUnitLevelController::class,'index'])->name('storage-unit-level.index');
     Route::any('save-storage-level', [StorageUnitLevelController::class,'saveStorageLevel']);

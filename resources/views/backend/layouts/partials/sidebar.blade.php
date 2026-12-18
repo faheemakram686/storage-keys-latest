@@ -164,6 +164,11 @@
                                                 <span class="nk-menu-text">Warehouses</span>
                                             </a>
                                         </li>
+                                        <li class="nk-menu-item">
+                                            <a href="{{ route('app-images.index') }}" class="nk-menu-link">
+                                                <span class="nk-menu-text">App Images</span>
+                                            </a>
+                                        </li>
                                     @endif
                                     @if($role->hasPermission('view_storage_level'))
                                     <li class="nk-menu-item">

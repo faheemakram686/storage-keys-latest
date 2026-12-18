@@ -7,6 +7,7 @@ use App\Models\Booking;
 use App\Models\BookingUnit;
 use App\Models\StorageUnit;
 use App\Models\StorageUnitAssignment;
+use App\Models\AppImage;
 use App\Models\StorageUnitLevel;
 use App\Models\Warehouse;
 use Illuminate\Support\Collection;
@@ -37,8 +38,9 @@ class BookingCatalogService
             ->whereIn('wh_id', $warehouses->pluck('id')->all() ?: [0])
             ->get();
         $available = $this->availabilityMap($units);
+        $images = AppImage::urls($warehouses->map(fn ($w) => AppImage::warehouseSlot((int) $w->id))->all());
 
-        return $warehouses->map(function ($warehouse) use ($units, $available) {
+        return $warehouses->map(function ($warehouse) use ($units, $available, $images) {
             $mine = $units->where('wh_id', $warehouse->id);
             $totalSqft = $mine->sum(fn ($u) => $this->sizeSqft($u));
             $freeSqft = $mine->filter(fn ($u) => $available[$u->id] ?? false)->sum(fn ($u) => $this->sizeSqft($u));
@@ -51,7 +53,7 @@ class BookingCatalogService
                 'available_sqft' => round($freeSqft, 2),
                 'availability_percent' => $totalSqft > 0 ? (int) round($freeSqft / $totalSqft * 100) : 0,
                 'available_units' => $mine->filter(fn ($u) => $available[$u->id] ?? false)->count(),
-                'image_url' => null,
+                'image_url' => $images[AppImage::warehouseSlot((int) $warehouse->id)] ?? null,
                 'active' => true,
             ];
         })->values()->all();
@@ -67,8 +69,9 @@ class BookingCatalogService
             ->where('is_deleted', 0)
             ->orderBy('id')
             ->get();
+        $images = AppImage::urls($levels->map(fn ($l) => AppImage::floorSlot((int) $l->id))->all());
 
-        return $levels->map(function ($level) use ($units, $available) {
+        return $levels->map(function ($level) use ($units, $available, $images) {
             $onFloor = $units->where('slevel_id', $level->id);
             $sqft = $onFloor->sum(fn ($u) => $this->sizeSqft($u));
             $price = $onFloor->sum(fn ($u) => (float) $u->price);
@@ -78,6 +81,7 @@ class BookingCatalogService
                 'key' => (string) $level->id,
                 'name' => (string) $level->name,
                 'description' => (string) ($level->description ?? ''),
+                'image_url' => $images[AppImage::floorSlot((int) $level->id)] ?? null,
                 'rate_per_sqft_month' => $sqft > 0 ? round($price / $sqft, 2) : 0.0,
                 'available_units' => $free->count(),
                 'total_units' => $onFloor->count(),

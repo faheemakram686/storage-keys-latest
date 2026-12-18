@@ -1,6 +1,6 @@
 # StorageKeys Customer App — Complete API Guide
 
-For the mobile app developer · Version 1.7 · 14 December 2026
+For the mobile app developer · Version 1.8 · 18 December 2026
 
 This guide covers every backend API the StorageKeys customer app needs: sign up, sign in (email, phone, Google, Apple), home, contracts, invoices, payments (N-Genius), orders, profile, move-in / move-out, booking a unit or locker inside the app (section 14, new in v1.1) and account deletion. All examples are real responses from the server, shortened where marked with `…`. Section 19 is a checklist for handling responses, error codes and empty (`null`) fields in the app.
 
@@ -665,6 +665,10 @@ Everything the booking screens need. Do not hard-code prices, discounts, add-ons
                  { "type": "trade_licence", "label": "Trade Licence", "required": false } ],
   "document_rules": { "max_size_mb": 5, "mime": ["application/pdf", "image/jpeg", "image/png"] },
   "payment_methods": ["card"],
+  "images": { "login_background": "https://storagekeys.com/sk-assets/app/login-gradient.jpg",
+              "home_banner": "https://storagekeys.com/sk-assets/app/home-banner.jpg",
+              "type_unit": "https://storagekeys.com/storage/uploads/app-images/type_unit-a1B2c3D4.jpg",
+              "type_locker": "https://storagekeys.com/sk-assets/app/type-locker.jpg" },
   "terms": { "version": "42-20261211102108", "html": "<p>Booking terms for …</p>" }
 }
 ```
@@ -672,16 +676,28 @@ Everything the booking screens need. Do not hard-code prices, discounts, add-ons
 - `extras[].key` is the add-on id, as a string. Send these keys back in `extras`.
 - `billing_frequencies` come from the term lengths set up in the admin panel. Show only these; there is no 3-month option unless the admin adds one.
 - `payment_methods` lists the buttons to show. It is `["card"]` until wallets are switched on (see 14.5).
+- `images` (new in v1.8) are the photos for fixed screens of the design, as full URLs. They are never `null`: until staff upload a photo in Admin → App Images, the design image is returned.
+
+| Key | Screen in the design |
+| --- | --- |
+| `login_background` | Orange gradient behind the logo on Sign in and Create account |
+| `home_banner` | Photo on the Home card "Need more space?" |
+| `type_unit` | "Storage Unit" card on "Choose the type of storage" |
+| `type_locker` | "Locker" card on the same screen |
+
+`GET /booking/config` works without a token, so the app can load these before sign-in. Cache them, and refresh when the app starts: staff can change a photo at any time, and the URL changes when they do.
 
 #### `GET /booking/warehouses` (New)
 
 ```json
 { "data": [ { "id": 62, "name": "Sharjah Warehouse", "location": "Industrial Area 13, Sharjah",
               "total_sqft": 1840, "available_sqft": 1325, "availability_percent": 72,
-              "available_units": 24, "image_url": null, "active": true } ] }
+              "available_units": 24,
+              "image_url": "https://storagekeys.com/storage/uploads/app-images/warehouse-62-Xy12Ab34.jpg",
+              "active": true } ] }
 ```
 
-`availability_percent` is free space ÷ total space and drives the progress bar.
+`availability_percent` is free space ÷ total space and drives the progress bar. `image_url` is the warehouse card photo, set in Admin → App Images (v1.8). It is `null` while no photo is uploaded: show a grey placeholder then.
 
 #### `GET /booking/warehouses/{id}/floors?type=unit` (New)
 
@@ -689,8 +705,11 @@ Everything the booking screens need. Do not hard-code prices, discounts, add-ons
 
 ```json
 { "data": [ { "key": "62", "name": "Ground Floor", "description": "Drive-up loading",
+              "image_url": "https://storagekeys.com/storage/uploads/app-images/floor-62-Qw98Er76.jpg",
               "rate_per_sqft_month": 20, "available_units": 3, "total_units": 3, "available_sqft": 100 } ] }
 ```
+
+`image_url` (new in v1.8) is the floor photo on "Select a floor", set in Admin → App Images. It is `null` while no photo is uploaded.
 
 `key` is the floor id, as a string. Use it as `floor` in the units request. `rate_per_sqft_month` is the floor's total monthly price ÷ total sq ft, so it already includes any warehouse difference.
 
@@ -979,7 +998,7 @@ Over the limit the server answers **429** with a `Retry-After` header (seconds).
 | `/order-list` | New `order_items`. The list now always uses the signed-in customer; sending `customer_id` is no longer needed. |
 | `/update-profile` | `id` optional; new `company_name`, `city`, `address`; email must not belong to another account |
 | `/move-out-request` | Saved as a real move-out (`type: move_out`); refused with 422 while the contract has unpaid invoices |
-| New in v1.3 | **v1.7:** `/update-profile`: `phone` is optional and form errors return 422. Mobile number verification: `/phone/send-otp`, `/phone/verify-otp`, and `phone_verified` / `email_is_private_relay` on every `user`. **v1.6:** `/booking/{id}/pay` takes `return_to: "app"`: pay in Safari / a Chrome Custom Tab (needed for Apple Pay and Google Pay) and come back through `storagekeys://payment-result`. Email/password login no longer signs in a customer deleted by StorageKeys. `/move-request/cancel` and `progress` on `/move-requests`. `user.has_password` in login and social-login. `/reset-password`: 409 `PASSWORD_NOT_SET`. `/customer/register`: duplicate phone refused. `/contract-detail`: `signature_url`. `/booking?status=open`. **v1.5:** `/customer/social-login` asks for `account_type` (and `company_name` for Business) before creating a new account: 422 `ACCOUNT_TYPE_REQUIRED`. Unit `size_sqft` now comes from the unit's size name (for example "100 SQFT"). **v1.4:** the booking config, warehouses, floors, units and quote work without a token (guest booking form). `/sign-contract`: 409 `ALREADY_SIGNED`, 422 for a signature that is not an image. `/upload-estimate-documents`: only PDF, image or Word files. |
+| New in v1.3 | **v1.8:** photos from Admin → App Images: `images` in `/booking/config`, and `image_url` on warehouses (no longer always `null`) and floors. **v1.7:** `/update-profile`: `phone` is optional and form errors return 422. Mobile number verification: `/phone/send-otp`, `/phone/verify-otp`, and `phone_verified` / `email_is_private_relay` on every `user`. **v1.6:** `/booking/{id}/pay` takes `return_to: "app"`: pay in Safari / a Chrome Custom Tab (needed for Apple Pay and Google Pay) and come back through `storagekeys://payment-result`. Email/password login no longer signs in a customer deleted by StorageKeys. `/move-request/cancel` and `progress` on `/move-requests`. `user.has_password` in login and social-login. `/reset-password`: 409 `PASSWORD_NOT_SET`. `/customer/register`: duplicate phone refused. `/contract-detail`: `signature_url`. `/booking?status=open`. **v1.5:** `/customer/social-login` asks for `account_type` (and `company_name` for Business) before creating a new account: 422 `ACCOUNT_TYPE_REQUIRED`. Unit `size_sqft` now comes from the unit's size name (for example "100 SQFT"). **v1.4:** the booking config, warehouses, floors, units and quote work without a token (guest booking form). `/sign-contract`: 409 `ALREADY_SIGNED`, 422 for a signature that is not an image. `/upload-estimate-documents`: only PDF, image or Word files. |
 | New in v1.2 | `/customer/social-login`: `is_new_user`, 403 `ACCOUNT_DISABLED`. `/customer/login` and `/profile`: `has_password`. `/delete-account`: `confirm` for accounts without a password, `apple_authorization_code`. |
 | New in v1.1 | The 15 in-app booking endpoints under `/booking` (section 14) |
 | New endpoints | `/customer/social-login`, `/set-password`, `/logout`, `/contract-detail`, `/contract-pdf/{id}`, `/invoice-detail`, `/invoice-pdf/{id}`, `/pending-invoices`, `/move-requests` |
@@ -1024,6 +1043,7 @@ Laravel returns every database column, so responses carry more fields than the a
 | Invoice | `contract_id` and `contract` (shop-order invoices), `order_id`, `due_date`, `note`, `remarks`, `payment_method` |
 | Move request | `note`, `contract` |
 | Booking | `hold_expires_at` (once paid or cancelled), `contract_id`, `invoice_id`, `paid_at`, `signed_at`, `cancelled_at` |
+| Booking catalog | `image_url` on warehouses and floors (no photo uploaded yet) |
 
 Money: `contract_value` and `amount_received` come as **strings** (`"8820"`, `"735.00"`); most other amounts are numbers. Parse both. For invoices, use the calculated `totals` / `balance_amount` rather than adding up items yourself.
 
