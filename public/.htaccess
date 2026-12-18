@@ -26,6 +26,12 @@
     # Uploaded files live under storage/ and uploads/. Never run a script from there.
     RewriteRule ^(storage|uploads)/.*\.(php[0-9]?|phtml|phar|pht|phps|cgi|pl|py|sh|asp|aspx|jsp)$ - [F,L,NC]
 
+    # public/storage links to storage/app/public. Never serve logs, framework
+    # files, backups or env files from there, even if one is left behind.
+    RewriteRule ^storage/(logs|framework|debugbar)(/|$) - [F,L,NC]
+    RewriteRule ^storage/.*\.(log|sql|env|bak)$ - [F,L,NC]
+    RewriteRule ^storage/(.*/)?\.env - [F,L,NC]
+
     # Sitemap is built by Laravel from pages and published blogs.
     # Do not serve a leftover public/sitemap.xml ahead of that route.
     RewriteRule ^sitemap\.xml$ index.php [L]
