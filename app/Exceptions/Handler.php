@@ -105,6 +105,16 @@ class Handler extends ExceptionHandler
             ]);
         }
 
+        // A customer form posted from a page that had gone stale (another tab
+        // signed in or out, or the Back button). Send them back to the form
+        // with a fresh page instead of the bare "419 Page Expired" screen.
+        if (!$request->expectsJson() && $exception instanceof TokenMismatchException
+            && ($request->routeIs('customer.*') || $request->routeIs('all.logout'))) {
+            return redirect()->back(302, [], route('customer.login'))
+                ->withInput($request->except(['_token', 'password', 'password_confirmation', 'credential']))
+                ->withErrors(['session' => 'Your page had expired, so nothing was sent. Please try again.']);
+        }
+
         if ($request->expectsJson() && $exception instanceof TokenMismatchException) {
             $message = trans('default.csrf_token_mismatch_message') == 'default.csrf_token_mismatch_message' ?
                 'CSRF token mismatch.' : trans('default.csrf_token_mismatch_message');
@@ -123,8 +133,15 @@ class Handler extends ExceptionHandler
      */
     protected function unauthenticated($request, AuthenticationException $exception)
     {
-        return $request->expectsJson()
-            ? response()->json(['message' => 'Unauthenticated.'], 401)
-            : redirect()->guest(route('users.login.index'));
+        if ($request->expectsJson()) {
+            return response()->json(['message' => 'Unauthenticated.'], 401);
+        }
+
+        // Customer pages (guard "contact") have their own sign-in page.
+        if (in_array('contact', $exception->guards(), true)) {
+            return redirect()->guest(route('customer.login'));
+        }
+
+        return redirect()->guest(route('users.login.index'));
     }
 }

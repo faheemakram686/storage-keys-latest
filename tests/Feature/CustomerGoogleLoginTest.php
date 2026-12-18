@@ -138,6 +138,33 @@ class CustomerGoogleLoginTest extends BaseTestCase
         ])->assertOk()->assertJsonPath('user.id', $contact->id);
     }
 
+    /** @test */
+    public function customers_are_never_sent_to_the_admin_login()
+    {
+        // Signed out: a customer page asks for the customer sign-in.
+        $this->get('/customer/dashboard')->assertRedirect(route('customer.login'));
+
+        // Signed in: the sign-in page goes to the customer dashboard.
+        $this->actingAs($this->makeContact(), 'contact')
+            ->get('/customer-login')->assertRedirect('/customer/dashboard');
+    }
+
+    /** @test */
+    public function an_expired_customer_form_returns_to_the_page_with_a_message()
+    {
+        $request = \Illuminate\Http\Request::create(route('customer.google'), 'POST', ['credential' => 'x']);
+        $request->headers->set('referer', url('/customer-login'));
+        $request->setLaravelSession($this->app['session.store']);
+        $request->setRouteResolver(fn () => $this->app['router']->getRoutes()->match($request));
+
+        $response = $this->app->make(\Illuminate\Contracts\Debug\ExceptionHandler::class)
+            ->render($request, new \Illuminate\Session\TokenMismatchException());
+
+        $this->assertSame(302, $response->getStatusCode());
+        $this->assertSame(url('/customer-login'), $response->getTargetUrl());
+        $this->assertTrue($this->app['session.store']->get('errors')->has('session'));
+    }
+
     private function makeContact(): Contact
     {
         $email = $this->stamp . uniqid() . '@example.test';

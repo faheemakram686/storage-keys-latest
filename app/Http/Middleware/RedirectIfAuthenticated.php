@@ -20,6 +20,12 @@ class RedirectIfAuthenticated
     public function handle($request, Closure $next, $guard = null)
     {
         if (auth()->guard($guard)->check()) {
+            // A signed-in customer belongs on the customer dashboard, not the
+            // admin home (which shows the admin login to a customer).
+            if ($guard === 'contact') {
+                return redirect('/customer/dashboard');
+            }
+
             $route = home_route();
             return redirect()->route(
                 $route['route_name'],
