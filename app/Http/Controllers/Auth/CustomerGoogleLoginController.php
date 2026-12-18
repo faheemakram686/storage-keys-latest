@@ -22,6 +22,8 @@ use Illuminate\Support\Facades\Log;
  */
 class CustomerGoogleLoginController extends Controller
 {
+    use RedirectsCustomerHome;
+
     /** Session key for a verified Google identity waiting for an account type. */
     private const PENDING = 'customer_google_signup';
 
@@ -111,7 +113,7 @@ class CustomerGoogleLoginController extends Controller
         Auth::guard('contact')->login($outcome['contact'], true);
         $request->session()->regenerate();
 
-        $redirect = redirect()->intended('/customer/dashboard');
+        $redirect = $this->redirectCustomerHome($request);
 
         return $outcome['is_new']
             ? $redirect->with('status', 'Welcome to StorageKeys! Your account has been created.')

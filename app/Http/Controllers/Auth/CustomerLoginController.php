@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Validator;
 class CustomerLoginController extends Controller
 {
     use AuthenticatesUsers;
+    use RedirectsCustomerHome;
 
     protected $redirectTo = '/customer/dashboard';
     private $student;
@@ -38,6 +39,6 @@ class CustomerLoginController extends Controller
 
         $request->session()->regenerate();
 
-        return redirect()->intended('/customer/dashboard');
+        return $this->redirectCustomerHome($request);
     }
 }

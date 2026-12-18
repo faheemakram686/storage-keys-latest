@@ -58,6 +58,27 @@ class CustomerGoogleLoginTest extends BaseTestCase
     }
 
     /** @test */
+    public function an_admin_page_remembered_in_the_session_is_not_where_a_customer_lands()
+    {
+        $contact = $this->makeContact();
+
+        $this->withSession(['url.intended' => url('/admin/dashboard')])
+            ->post(route('customer.google'), ['credential' => $this->token(['email' => $contact->email])])
+            ->assertRedirect('/customer/dashboard');
+        auth('contact')->logout();
+
+        $this->withSession(['url.intended' => url('/booking')])
+            ->post(route('customer.login.post'), ['email' => $contact->email, 'password' => 'secret123'])
+            ->assertRedirect(url('/booking'));
+        auth('contact')->logout();
+
+        $this->withSession(['url.intended' => url('/admin/users')])
+            ->post(route('customer.login.post'), ['email' => $contact->email, 'password' => 'secret123'])
+            ->assertRedirect('/customer/dashboard');
+        $this->assertAuthenticatedAs($contact, 'contact');
+    }
+
+    /** @test */
     public function a_new_customer_chooses_an_account_type_then_is_signed_in()
     {
         $email = $this->stamp . '@gmail.test';
