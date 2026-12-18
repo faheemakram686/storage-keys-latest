@@ -27,7 +27,7 @@ class AppImageAdminTest extends BaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        Storage::fake('public');
+        Storage::fake('local');
 
         // The local database has no roles, so allow the permission check here;
         // the routes still need a signed-in user and the view_warehouse gate.
@@ -57,8 +57,10 @@ class AppImageAdminTest extends BaseTestCase
         ])->assertRedirect()->assertSessionHas('success');
 
         $first = AppImage::query()->where('slot', 'floor:987654')->firstOrFail();
-        Storage::disk('public')->assertExists($first->path);
-        $size = getimagesizefromstring(Storage::disk('public')->get($first->path));
+        // Saved under storage/app/public, which /storage serves through the public/storage link.
+        Storage::disk('local')->assertExists('public/' . $first->path);
+        $this->assertSame(url('storage/' . $first->path), $first->url());
+        $size = getimagesizefromstring(Storage::disk('local')->get('public/' . $first->path));
         $this->assertSame([1600, 1000], [$size[0], $size[1]]);
 
         // A new upload replaces the old file.
@@ -68,12 +70,12 @@ class AppImageAdminTest extends BaseTestCase
         ])->assertRedirect();
         $second = AppImage::query()->where('slot', 'floor:987654')->firstOrFail();
         $this->assertStringEndsWith('.png', $second->path);
-        Storage::disk('public')->assertMissing($first->path);
-        Storage::disk('public')->assertExists($second->path);
+        Storage::disk('local')->assertMissing('public/' . $first->path);
+        Storage::disk('local')->assertExists('public/' . $second->path);
 
         $this->actingAs($this->admin)->post('/admin/app-images/remove', ['slot' => 'floor:987654'])->assertRedirect();
         $this->assertNull(AppImage::query()->where('slot', 'floor:987654')->first());
-        Storage::disk('public')->assertMissing($second->path);
+        Storage::disk('local')->assertMissing('public/' . $second->path);
     }
 
     /** @test */

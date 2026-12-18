@@ -68,13 +68,13 @@ class AppImageController extends Controller
         });
 
         $path = 'uploads/app-images/' . str_replace(':', '-', $slot) . '-' . Str::random(8) . '.' . $format;
-        Storage::disk('public')->put($path, (string) $image->encode($format, 82));
+        Storage::disk('local')->put(AppImage::diskPath($path), (string) $image->encode($format, 82));
 
         $existing = AppImage::query()->where('slot', $slot)->first();
         $old = $existing ? $existing->path : null;
         AppImage::query()->updateOrCreate(['slot' => $slot], ['path' => $path]);
         if ($old && $old !== $path) {
-            Storage::disk('public')->delete($old);
+            Storage::disk('local')->delete(AppImage::diskPath($old));
         }
 
         Log::info('App image uploaded', ['slot' => $slot, 'user_id' => optional($request->user())->id]);
@@ -88,7 +88,7 @@ class AppImageController extends Controller
 
         $image = AppImage::query()->where('slot', (string) $request->input('slot'))->first();
         if ($image) {
-            Storage::disk('public')->delete($image->path);
+            Storage::disk('local')->delete(AppImage::diskPath($image->path));
             $image->delete();
             Log::info('App image removed', ['slot' => $image->slot, 'user_id' => optional($request->user())->id]);
         }

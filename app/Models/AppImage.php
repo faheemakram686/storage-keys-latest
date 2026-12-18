@@ -3,11 +3,11 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\Storage;
 
 /**
  * A photo the customer app shows. `slot` says where: one of SCREENS, or
- * "warehouse:{id}" / "floor:{id}". `path` is on the public disk.
+ * "warehouse:{id}" / "floor:{id}". `path` is relative to storage/app/public,
+ * which public/storage links to, so the photo is served at /storage/{path}.
  */
 class AppImage extends Model
 {
@@ -42,7 +42,18 @@ class AppImage extends Model
 
     public function url(): string
     {
-        return url(Storage::disk('public')->url($this->path));
+        return url('storage/' . $this->path);
+    }
+
+    /**
+     * Where a path is kept on the "local" disk (storage/app). The "public"
+     * disk is not used: in this project its root is storage/app too, so files
+     * there would miss the public/storage link. Blog and product images are
+     * saved under public/ for the same reason.
+     */
+    public static function diskPath(string $path): string
+    {
+        return 'public/' . ltrim($path, '/');
     }
 
     /**
