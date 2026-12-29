@@ -76,10 +76,12 @@ class LeaveAssignService extends TenantService
             'leave_duration' => 'required',
             'leave_type_id' => 'required',
             'note' => 'required',
-            'attachments.*' => 'mimes:jpeg,jpg,gif,png,pdf,zip|max:2000'
+            // Phone photos (iPhone HEIC included) are often over 2 MB.
+            'attachments.*' => 'file|mimes:jpeg,jpg,gif,png,webp,heic,heif,pdf,zip|max:10240'
         ],[
-                'attachments.*.mimes' => 'Only jpeg, jpg, gif, png, pdf and zip files are allowed. ',
-                'attachments.*.max' => 'Maximum allowed size for an file is 2MB.',
+                'attachments.*.mimes' => 'Only jpeg, jpg, gif, png, webp, heic, pdf and zip files are allowed.',
+                'attachments.*.max' => 'Maximum allowed size for a file is 10 MB.',
+                'attachments.*.uploaded' => 'The file could not be uploaded. Maximum allowed size for a file is 10 MB.',
             ]
         )->validate();
 

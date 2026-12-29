@@ -1,0 +1,405 @@
+# StorageKeys Employee App: Attendance and Leave API
+
+Version 1.1, 29 December 2026
+
+This guide covers the attendance and leave features of the employee app:
+
+- the date in punch in and punch out
+- attendance for an earlier date
+- attendance that an admin adds for an employee
+- leave balances, leave applications (also on behalf of another employee), leave history and leave approvals
+- the attendance calendar with every swipe, who is in today, the holiday calendar and payslips (section 6, new in 1.1)
+
+## 1. Basics
+
+| Item | Value |
+|---|---|
+| Base URL | `https://storagekeys.com/api` |
+| Auth | The employee login token: `Authorization: Bearer <token>`, the same token as for punch in and out |
+| Headers | `Accept: application/json` and `X-Timezone: Asia/Dubai` |
+| Body | JSON, or multipart/form-data when you upload files |
+
+**Time zone.** Every date and time you send or receive is in the employee's local time. The server reads the zone from:
+
+1. the `timeZone` parameter, if you send one
+2. otherwise the `X-Timezone` header
+3. otherwise the admin's time zone setting
+4. otherwise `Asia/Dubai`
+
+Please send `X-Timezone` on every call.
+
+**Formats.** Dates are `YYYY-MM-DD`. Times are `HH:mm`, 24-hour.
+
+**Time object.** Punch times are returned in this shape:
+
+```json
+{ "date": "2026-12-29", "time": "09:02", "datetime": "2026-12-29T09:02:00+04:00", "timezone": "Asia/Dubai" }
+```
+
+**Errors.**
+
+| Code | Meaning | Body |
+|---|---|---|
+| 401 | The token is missing or expired | |
+| 403 | The user is not allowed to do this | `{ "status": false, "message": "..." }` |
+| 404 | Not found | `{ "status": false, "message": "..." }` |
+| 422 | Validation or business rule failed | `{ "status": false, "message": "...", "errors": { "field": ["..."] } }` |
+
+Show `message` to the user.
+
+**Permissions.** Admin features depend on the user's role permissions in the web panel:
+
+- **Adding attendance for others** needs "Create attendances".
+- **Applying leave on behalf of others** needs "Assign leaves".
+- **Approving or rejecting leave** needs "Approve leave" or "Reject leave".
+
+When the user does not have a permission, the endpoint returns 403, so you can use a 403 to hide that screen or tab. Managers with "own departments" access only see employees in their own departments.
+
+## 2. Punch in and punch out (existing endpoints, now with the date)
+
+`POST /punch-In` and `POST /punch-Out` work as before. Their responses now include a `data` object:
+
+```json
+{
+  "status": true,
+  "message": "...",
+  "data": {
+    "punch_in":  { "date": "2026-12-29", "time": "09:02", "datetime": "...", "timezone": "Asia/Dubai" },
+    "punch_out": { "date": "2026-12-29", "time": "18:05", "datetime": "...", "timezone": "Asia/Dubai" }
+  }
+}
+```
+
+The punch-in response contains only `punch_in`.
+
+## 3. Attendance
+
+### 3.1 Today: `GET /attendance/today`
+
+Use this for the home screen.
+
+```json
+{
+  "status": true,
+  "data": {
+    "date": "2026-12-29",
+    "timezone": "Asia/Dubai",
+    "punched_in": true,
+    "punch_in": { "date": "2026-12-29", "time": "09:02", "datetime": "...", "timezone": "Asia/Dubai" },
+    "punches": [
+      { "id": 501, "punch_in": { "...": "..." }, "punch_out": null }
+    ]
+  }
+}
+```
+
+- `punched_in` is true when the employee is punched in now. `punch_in` is then the time of that punch.
+- `punches` lists today's approved punches.
+
+### 3.2 Attendance for an earlier date: `POST /attendance/manual`
+
+An employee uses this for a day they forgot to punch in. An admin uses it to mark attendance for an employee.
+
+| Field | Required | Notes |
+|---|---|---|
+| `date` | yes | `YYYY-MM-DD`; today or earlier, never a future date |
+| `in_time` | yes | `HH:mm` |
+| `out_time` | yes | `HH:mm`. If it is earlier than `in_time`, it counts as the next day (night shift). |
+| `note` | yes | The reason, up to 500 characters |
+| `employee_id` | no | Admin only: the employee to add attendance for. Leave it out to add attendance for yourself. |
+
+```json
+{ "date": "2026-12-25", "in_time": "09:00", "out_time": "18:00", "note": "Forgot to punch in" }
+```
+
+Response (200):
+
+```json
+{
+  "status": true,
+  "message": "Attendance request sent for approval.",
+  "data": {
+    "employee_id": 12,
+    "approval": "pending",
+    "punch_in":  { "date": "2026-12-25", "time": "09:00", "...": "..." },
+    "punch_out": { "date": "2026-12-25", "time": "18:00", "...": "..." }
+  }
+}
+```
+
+- **An employee's own entry** is `pending` until a manager approves it in the web panel, unless the attendance settings approve it automatically.
+- **An entry by an admin** is `approved` straight away.
+- **`employee_id` without the "Create attendances" permission** returns 403 "You can only add attendance for yourself."
+- **A future date, or a time that overlaps another punch**, returns 422 with a message.
+
+### 3.3 Employee picker (admin): `GET /attendance/employees?search=ali`
+
+This returns the employees the admin can add attendance for, up to 500. Users without "Create attendances" get 403.
+
+```json
+{
+  "status": true,
+  "data": [
+    { "id": 12, "name": "Ali Khan", "email": "ali@example.com", "employee_id": "EMP-012", "department": "Operations" }
+  ]
+}
+```
+
+### 3.4 Old endpoint `POST /attendanceRequest`
+
+The old endpoint still works, but only admins can now send it for another employee. Please use `/attendance/manual` for new screens.
+
+## 4. Leave
+
+### 4.1 Balances: `GET /leave/balances`
+
+This feeds the leave screen with Allowance, Taken and Available for each leave type. It covers the current leave year.
+
+```json
+{
+  "status": true,
+  "data": {
+    "employee_id": 12,
+    "leave_year": { "start_date": "2026-01-01", "end_date": "2026-12-31" },
+    "types": [
+      {
+        "leave_type_id": 1, "name": "Annual Leave", "type": "paid",
+        "allowance": 30, "taken": 4, "pending": 1, "available": 25,
+        "start_date": "2026-01-01", "end_date": "2026-12-31"
+      }
+    ]
+  }
+}
+```
+
+- **`taken`** counts approved leave days.
+- **`pending`** counts days that are waiting for approval.
+- **`available`** is `allowance - taken - pending`.
+- **Admins** can add `?employee_id=12` to see another employee's balance. This needs "Assign leaves".
+
+Use `types` for the leave type picker in the apply form.
+
+### 4.2 Apply for leave: `POST /leave/apply`
+
+| Field | Required | Notes |
+|---|---|---|
+| `leave_type_id` | yes | From `/leave/balances` |
+| `leave_duration` | yes | `single_day`, `first_half`, `last_half`, `multi_day` or `hours` |
+| `note` | yes | The reason, up to 1000 characters |
+| `date` | for every duration except `multi_day` | `YYYY-MM-DD` |
+| `start_date`, `end_date` | for `multi_day` | `end_date` must be after `start_date` |
+| `start_time`, `end_time` | for `hours` | `HH:mm` |
+| `attachments[]` | no | Files such as a medical certificate: jpeg, jpg, png, gif, webp, heic (iPhone photos), pdf or zip, at most 10 MB each. Send the request as multipart/form-data. |
+| `employee_id` | no | "Apply on behalf": the employee to apply for. This needs "Assign leaves". |
+
+Examples:
+
+```json
+{ "leave_type_id": 1, "leave_duration": "single_day", "date": "2027-01-05", "note": "Family event" }
+{ "leave_type_id": 2, "leave_duration": "multi_day", "start_date": "2027-01-10", "end_date": "2027-01-12", "note": "Medical" }
+{ "leave_type_id": 1, "leave_duration": "first_half", "date": "2027-01-06", "note": "Doctor visit" }
+{ "leave_type_id": 1, "leave_duration": "hours", "date": "2027-01-07", "start_time": "14:00", "end_time": "16:00", "note": "Bank work" }
+```
+
+Response (201):
+
+```json
+{
+  "status": true,
+  "message": "Leave applied. It is waiting for approval.",
+  "data": { "id": 88, "status": "pending", "...": "see 4.6" }
+}
+```
+
+The server refuses the application (422) in these cases:
+
+- the balance is not enough
+- the dates overlap another leave
+- the leave type is not assigned to the employee
+
+### 4.3 Leave history: `GET /leave/history`
+
+Query parameters, all optional:
+
+- **`status`:** `pending`, `approved`, `rejected` or `canceled`.
+- **`year`:** for example `2026`.
+- **`per_page`:** 20 by default, at most 50.
+- **`page`:** the page number.
+
+The response has `data` (a list of leaves, see 4.6) and `meta` with `{ current_page, last_page, total }`.
+
+Admins can add `employee_id`. This needs the "view all leaves" permission.
+
+### 4.4 Cancel a leave: `POST /leave/{id}/cancel`
+
+The employee cancels their own leave. The response has the updated leave, with `status: "canceled"`.
+
+### 4.5 Approvals (managers and admins)
+
+**List requests:** `GET /leave/requests?status=pending&page=1`
+
+- The default `status` is `pending`.
+- Each item is a leave (see 4.6) plus `"employee": { "id": 12, "name": "Ali Khan" }`.
+- Users who are not approvers get 403. Use that to hide the Approvals tab.
+
+**Approve or reject:** `POST /leave/{id}/status`
+
+```json
+{ "status": "approved", "note": "OK" }
+```
+
+- `status` is `approved`, `rejected` or `canceled`. `note` is optional.
+- The response has the updated leave.
+
+### 4.6 The leave object
+
+```json
+{
+  "id": 88,
+  "leave_type": { "id": 1, "name": "Annual Leave" },
+  "duration": "single_day",
+  "start_date": "2027-01-05",
+  "end_date": "2027-01-05",
+  "start_time": null,
+  "end_time": null,
+  "status": "pending",
+  "applied_on": "2026-12-29T10:15:00+00:00",
+  "applied_by": null,
+  "attachments": [ { "id": 3, "url": "https://..." } ]
+}
+```
+
+- `status` is one of `pending`, `approved`, `rejected`, `canceled` or `bypassed`.
+- `start_time` and `end_time` are only set for `hours` leave.
+- `applied_by` is the name of the person who applied on the employee's behalf. It is `null` when the employee applied.
+
+## 5. Suggested screens
+
+| Screen | Endpoints |
+|---|---|
+| Home | `GET /attendance/today`, `POST /punch-In`, `POST /punch-Out` |
+| Missed punch | `POST /attendance/manual` |
+| Leave (balances, Apply button) | `GET /leave/balances`, `POST /leave/apply` |
+| My leave | `GET /leave/history`, `POST /leave/{id}/cancel` |
+| Approvals (approvers only) | `GET /leave/requests`, `POST /leave/{id}/status` |
+| Admin: mark attendance | `GET /attendance/employees`, `POST /attendance/manual` with `employee_id` |
+| Admin: apply on behalf | `GET /attendance/employees`, `POST /leave/apply` with `employee_id` |
+| Attendance info and swipes | `GET /attendance/calendar` |
+| Who is in | `GET /attendance/who-is-in` |
+| Holiday calendar | `GET /holidays` |
+| Payslips and YTD | `GET /payslips`, `GET /payslips/{id}/pdf` |
+
+## 6. Attendance info, who is in, holidays and payslips (new in 1.1)
+
+### 6.1 Attendance calendar with swipes: `GET /attendance/calendar?month=2026-12`
+
+This feeds the Attendance Info and Employee Swipes screens. It returns one row for every day of the month. Leave `month` out for the current month.
+
+```json
+{
+  "status": true,
+  "data": {
+    "month": "2026-12",
+    "timezone": "Asia/Dubai",
+    "summary": { "present": 18, "absent": 1, "late": 2, "leave": 1, "holiday": 1, "weekly_off": 8, "worked_seconds": 583200, "worked": "162:00" },
+    "days": [
+      {
+        "date": "2026-12-25",
+        "weekday": "fri",
+        "status": "present",
+        "late": false,
+        "first_in": { "date": "2026-12-25", "time": "08:30", "...": "..." },
+        "last_out": { "date": "2026-12-25", "time": "17:30", "...": "..." },
+        "worked_seconds": 32400,
+        "worked": "09:00",
+        "shift": { "start": "09:00", "end": "18:00" },
+        "holiday": null,
+        "leave": null,
+        "swipes": [ { "id": 501, "in": { "time": "08:30", "...": "..." }, "out": { "time": "17:30", "...": "..." } } ]
+      }
+    ]
+  }
+}
+```
+
+| `status` | Meaning |
+|---|---|
+| `present` | At least one approved punch that day. `late` is true if the first punch was late for the shift. |
+| `absent` | A working day in the past with no punch, leave or holiday |
+| `leave` | Approved leave. `leave` is `{ "type": "Annual Leave", "duration": "single_day" }`. |
+| `holiday` | `holiday` is the holiday's name |
+| `weekly_off` | The employee's shift has no work that day |
+| `not_in_yet` | Today, with no punch so far |
+| `upcoming` | A future day |
+| `not_joined` | A day before the employee's joining date |
+
+`swipes` lists every punch in and out of the day, so the same response also feeds the Employee Swipes screen. `shift` is null on days off.
+
+### 6.2 Who is in: `GET /attendance/who-is-in`
+
+```json
+{
+  "status": true,
+  "data": {
+    "date": "2026-12-29",
+    "counts": { "in": 12, "left": 2, "on_leave": 1, "not_in": 3 },
+    "total": 18,
+    "in": [ { "id": 12, "name": "Ali Khan", "department": "Operations", "photo": "https://...", "punch_in": { "time": "08:55", "...": "..." }, "punch_out": null } ],
+    "left": [ "...same shape, with punch_out set..." ],
+    "on_leave": [ "...same shape, plus \"leave\": { \"type\": \"Sick Leave\", \"duration\": \"single_day\" }..." ],
+    "not_in": [ "...same shape..." ]
+  }
+}
+```
+
+Who appears in the list depends on the user:
+
+- **Admins, and users with "view all attendance":** every employee.
+- **Managers:** their departments.
+- **Other employees:** their own department.
+
+### 6.3 Holiday calendar: `GET /holidays?year=2026`
+
+This returns company-wide holidays plus the employee's department holidays. Leave `year` out for the current year.
+
+```json
+{
+  "status": true,
+  "data": {
+    "year": 2026,
+    "next": { "id": 7, "name": "National Day", "start_date": "2026-12-02", "end_date": "2026-12-03", "days": 2, "weekday": "wed", "past": false, "description": null },
+    "holidays": [ { "...": "same shape as next" } ]
+  }
+}
+```
+
+`next` is the next upcoming holiday, or `null` when none are left this year.
+
+### 6.4 Payslips: `GET /payslips?year=2026`
+
+This returns the employee's own payslips, newest first. Only payslips that HR has generated or sent are included. Leave `year` out to get all payslips.
+
+```json
+{
+  "status": true,
+  "data": {
+    "payslips": [
+      {
+        "id": 31, "month": "2026-11", "period": "monthly",
+        "start_date": "2026-11-01", "end_date": "2026-11-30",
+        "basic_salary": 5000, "allowances": 500, "deductions": 200, "net_salary": 5300,
+        "status": "sent",
+        "items": [ { "name": "Transport", "type": "allowance", "amount": 500 } ],
+        "pdf_url": "https://storagekeys.com/api/payslips/31/pdf"
+      }
+    ],
+    "year_to_date": [ { "year": 2026, "payslips": 11, "net_salary": 58300, "allowances": 5500, "deductions": 2200 } ]
+  }
+}
+```
+
+`year_to_date` gives the totals for each year, for the YTD report.
+
+### 6.5 Payslip PDF: `GET /payslips/{id}/pdf`
+
+This returns the same PDF as the web panel. Send the Bearer token with it and open or save the file in the app. Add `?download=1` to get it as a download. Another employee's payslip returns 404.

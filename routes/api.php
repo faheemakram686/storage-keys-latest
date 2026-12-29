@@ -171,6 +171,14 @@ Route::middleware(['auth:sanctum', 'token.type:employee'])->group(function () {
         Route::post('/leave/{id}/cancel', [\App\Http\Controllers\Tenant\Leave\EmployeeAppLeaveController::class, 'cancel'])->whereNumber('id');
         Route::get('/leave/requests', [\App\Http\Controllers\Tenant\Leave\EmployeeAppLeaveController::class, 'requests']);
         Route::post('/leave/{id}/status', [\App\Http\Controllers\Tenant\Leave\EmployeeAppLeaveController::class, 'review'])->whereNumber('id');
+
+        // Attendance calendar with swipes, who is in today, holidays, payslips.
+        Route::get('/attendance/calendar', [\App\Http\Controllers\Tenant\Employee\EmployeeAppHrInfoController::class, 'calendar']);
+        Route::get('/attendance/who-is-in', [\App\Http\Controllers\Tenant\Employee\EmployeeAppHrInfoController::class, 'whoIsIn']);
+        Route::get('/holidays', [\App\Http\Controllers\Tenant\Employee\EmployeeAppHrInfoController::class, 'holidays']);
+        Route::get('/payslips', [\App\Http\Controllers\Tenant\Employee\EmployeeAppHrInfoController::class, 'payslips']);
+        Route::get('/payslips/{id}/pdf', [\App\Http\Controllers\Tenant\Employee\EmployeeAppHrInfoController::class, 'payslipPdf'])
+            ->whereNumber('id')->middleware('throttle:30,1');
     });
 
     //account deletion (employee app)

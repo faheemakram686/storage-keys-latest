@@ -203,6 +203,113 @@ class EmployeeAppHrTest extends BaseTestCase
         $this->getJson('/api/leave/balances?employee_id=' . $this->colleague->id)->assertOk();
     }
 
+    /** @test */
+    public function the_calendar_shows_each_day_with_swipes_and_holidays()
+    {
+        $date = $this->pastWeekday(2);
+        $month = substr($date, 0, 7);
+        $holiday = Carbon::parse($date)->day === 1 ? $month . '-02' : $month . '-01';
+        DB::table('holidays')->insert(['name' => 'Test Day', 'start_date' => $holiday, 'end_date' => $holiday, 'repeats_annually' => 0, 'tenant_id' => 1, 'created_at' => now(), 'updated_at' => now()]);
+
+        Sanctum::actingAs($this->admin);
+        $this->postJson('/api/attendance/manual?timeZone=Asia/Dubai', [
+            'employee_id' => $this->employee->id, 'date' => $date, 'in_time' => '08:30', 'out_time' => '17:30', 'note' => 'Added by admin',
+        ])->assertOk();
+
+        Sanctum::actingAs($this->employee);
+        $data = $this->getJson("/api/attendance/calendar?month={$month}&timeZone=Asia/Dubai")->assertOk()->json('data');
+        $days = collect($data['days'])->keyBy('date');
+
+        $this->assertSame(Carbon::parse($date)->daysInMonth, count($data['days']));
+        $this->assertSame('present', $days[$date]['status']);
+        $this->assertSame('08:30', $days[$date]['first_in']['time']);
+        $this->assertSame('17:30', $days[$date]['last_out']['time']);
+        $this->assertSame('09:00', $days[$date]['worked']);
+        $this->assertCount(1, $days[$date]['swipes']);
+        $this->assertSame('holiday', $days[$holiday]['status']);
+        $this->assertSame('Test Day', $days[$holiday]['holiday']);
+        $this->assertGreaterThanOrEqual(1, $data['summary']['present']);
+
+        $this->getJson('/api/attendance/calendar?month=2026-13')->assertStatus(422);
+    }
+
+    /** @test */
+    public function who_is_in_lists_colleagues_who_punched_in()
+    {
+        Sanctum::actingAs($this->employee);
+        $this->postJson('/api/punch-In?timeZone=Asia/Dubai', ['today' => now()->toDateString(), 'note' => 'in'])->assertOk();
+
+        Sanctum::actingAs($this->colleague);
+        $data = $this->getJson('/api/attendance/who-is-in?timeZone=Asia/Dubai')->assertOk()->json('data');
+
+        $this->assertContains($this->employee->id, array_column($data['in'], 'id'));
+        $this->assertContains($this->colleague->id, array_column($data['not_in'], 'id'));
+        $this->assertSame(count($data['in']), $data['counts']['in']);
+    }
+
+    /** @test */
+    public function holidays_list_the_year()
+    {
+        $year = (int) Carbon::now('Asia/Dubai')->year;
+        DB::table('holidays')->insert(['name' => 'Founders Day', 'start_date' => "{$year}-12-02", 'end_date' => "{$year}-12-03", 'repeats_annually' => 0, 'tenant_id' => 1, 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('holidays')->insert(['name' => 'One Day', 'start_date' => "{$year}-03-10", 'end_date' => null, 'repeats_annually' => 0, 'tenant_id' => 1, 'created_at' => now(), 'updated_at' => now()]);
+
+        Sanctum::actingAs($this->employee);
+        $list = collect($this->getJson("/api/holidays?year={$year}")->assertOk()->json('data.holidays'))->keyBy('name');
+
+        $this->assertSame(2, $list['Founders Day']['days']);
+        $this->assertSame("{$year}-03-10", $list['One Day']['end_date']);
+    }
+
+    /** @test */
+    public function an_employee_sees_only_their_own_payslips()
+    {
+        $sent = DB::table('statuses')->where('type', 'payslip')->where('name', 'status_sent')->value('id');
+        $payrunStatus = DB::table('statuses')->where('type', 'payrun')->where('name', 'status_sent')->value('id');
+        $payrun = DB::table('payruns')->insertGetId(['name' => 'Test run', 'uid' => uniqid(), 'status_id' => $payrunStatus, 'data' => json_encode(['period' => 'monthly', 'consider_type' => 'none', 'consider_overtime' => false]), 'followed' => 'settings', 'tenant_id' => 1, 'created_at' => now(), 'updated_at' => now()]);
+        $slip = fn ($user) => DB::table('payslips')->insertGetId([
+            'user_id' => $user->id, 'status_id' => $sent, 'payrun_id' => $payrun, 'start_date' => '2026-11-01', 'end_date' => '2026-11-30',
+            'net_salary' => 5000, 'basic_salary' => 5000, 'period' => 'monthly', 'consider_overtime' => 0, 'consider_type' => 'none',
+            'without_beneficiary' => 1, 'tenant_id' => 1, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $mine = $slip($this->employee);
+        $theirs = $slip($this->colleague);
+
+        Sanctum::actingAs($this->employee);
+        $data = $this->getJson('/api/payslips')->assertOk()->json('data');
+        $this->assertSame([$mine], array_column($data['payslips'], 'id'));
+        $this->assertEquals(5000, $data['payslips'][0]['net_salary']);
+        $this->assertSame('2026-11', $data['payslips'][0]['month']);
+        $this->assertEquals(5000, $data['year_to_date'][0]['net_salary']);
+
+        $this->get("/api/payslips/{$theirs}/pdf")->assertNotFound();
+        $pdf = $this->get("/api/payslips/{$mine}/pdf");
+        $pdf->assertOk();
+        $this->assertStringContainsString('pdf', strtolower((string) $pdf->headers->get('content-type')));
+    }
+
+    /** @test */
+    public function leave_accepts_a_phone_photo_bigger_than_2mb()
+    {
+        \Illuminate\Support\Facades\Storage::fake('public');
+        \Illuminate\Support\Facades\Storage::fake('local');
+        Sanctum::actingAs($this->employee);
+        $day = $this->futureWeekday(1);
+        if (substr($day, 0, 4) !== Carbon::now('Asia/Dubai')->format('Y')) {
+            $this->markTestSkipped('No working day left in this leave year.');
+        }
+
+        $this->post('/api/leave/apply', [
+            'leave_type_id' => $this->leaveTypeId, 'leave_duration' => 'single_day', 'date' => $day, 'note' => 'Medical',
+            'attachments' => [\Illuminate\Http\UploadedFile::fake()->create('certificate.heic', 4000, 'image/heic')],
+        ], ['Accept' => 'application/json'])->assertCreated()->assertJsonCount(1, 'data.attachments');
+
+        $this->post('/api/leave/apply', [
+            'leave_type_id' => $this->leaveTypeId, 'leave_duration' => 'single_day', 'date' => $day, 'note' => 'Too big',
+            'attachments' => [\Illuminate\Http\UploadedFile::fake()->create('big.pdf', 11000, 'application/pdf')],
+        ], ['Accept' => 'application/json'])->assertStatus(422);
+    }
+
     protected function tearDown(): void
     {
         putenv('APP_RUNNING_IN_CONSOLE');

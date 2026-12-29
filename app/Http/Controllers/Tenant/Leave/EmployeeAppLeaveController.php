@@ -119,7 +119,7 @@ class EmployeeAppLeaveController extends Controller
         return $this->run(function () use ($employeeId) {
             resolve(LeaveAssignController::class)->store();
 
-            $leave = Leave::query()->where('user_id', $employeeId)->with(['status', 'type'])->latest('id')->first();
+            $leave = Leave::query()->where('user_id', $employeeId)->with(['status', 'type', 'attachments'])->latest('id')->first();
 
             return response()->json([
                 'status' => true,
