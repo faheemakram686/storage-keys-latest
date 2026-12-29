@@ -80,6 +80,7 @@ class BookingService
         return [
             'currency' => $this->pricing->currency(),
             'vat_rate' => $this->pricing->vatRate(),
+            'vat_inclusive' => $this->pricing->vatInclusive(),
             'extras' => $this->pricing->extrasCatalog(),
             'billing_frequencies' => $this->pricing->billingFrequencies(),
             'min_space_sqft' => (float) config('booking.min_space_sqft', 25),
@@ -732,7 +733,9 @@ class BookingService
         $invoice->due_date = now()->toDateString();
         $invoice->sub_total = (float) $quote['subtotal'];
         $invoice->vat = round($this->pricing->vatRate() * 100, 2);
-        $invoice->vat_type = 'exclusive';
+        // Same VAT basis as the quote the customer accepted (older quotes
+        // have no flag and were VAT exclusive).
+        $invoice->vat_type = !empty($quote['vat_inclusive']) ? 'inclusive' : 'exclusive';
         $invoice->grand_total = (float) $quote['total'];
         $invoice->note = 'Customer app booking ' . $booking->reference . '. Covers '
             . $months . ' month' . ($months === 1 ? '' : 's') . ' from ' . $this->dateString($booking->start_date) . '.';

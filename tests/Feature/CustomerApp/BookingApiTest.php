@@ -50,6 +50,9 @@ class BookingApiTest extends BaseTestCase
         Storage::fake('local');
         Storage::fake('public');
         Mail::fake();
+        // Most tests check the VAT-on-top amounts; the VAT-inclusive default
+        // has its own test below.
+        Config::set('booking.vat_inclusive', false);
 
         Config::set('services.ngenius.base_url', 'https://api-gateway.sandbox.ngenius-payments.com');
         Config::set('services.ngenius.outlet_reference', 'outlet-test');
@@ -287,6 +290,49 @@ class BookingApiTest extends BaseTestCase
         $this->assertCount(2, $quote['extras_breakdown']);
 
         $this->assertSame(0, Booking::where('customer_id', $contact->customer_id)->count());
+    }
+
+    /** @test */
+    public function with_vat_inclusive_prices_the_total_contains_the_vat_and_the_invoice_says_so()
+    {
+        Config::set('booking.vat_inclusive', true);
+        [, $contact] = $this->makeCustomer();
+
+        $this->getJson('/customer-api/booking/config')->assertOk()->assertJsonPath('vat_inclusive', true);
+
+        $quote = $this->asCustomer($contact)->postJson('/customer-api/booking/quote', [
+            'warehouse_id' => $this->w['warehouse'],
+            'type' => 'unit',
+            'unit_ids' => [$this->w['u1'], $this->w['u2']],
+            'billing_months' => 6,
+            'extras' => [(string) $this->w['tape'], (string) $this->w['insurance']],
+            'start_date' => now()->addDays(3)->toDateString(),
+        ])->assertOk()->json();
+
+        // 9000 rent - 900 discount + 175 extras = 8275, VAT already inside.
+        $this->assertEquals(8275, $quote['subtotal']);
+        $this->assertTrue($quote['vat_inclusive']);
+        $this->assertEquals(394.05, $quote['vat']);             // 8275 - 8275 / 1.05
+        $this->assertEquals(7880.95, $quote['total_excl_vat']);
+        $this->assertEquals(8275, $quote['total']);
+
+        // The invoice charges the same total and shows the VAT inside it.
+        $id = $this->createBooking($contact);
+        $this->uploadEmiratesId($contact, $id);
+        $version = $this->asCustomer($contact)->getJson("/customer-api/booking/{$id}/agreement")->json('terms_version');
+        $this->asCustomer($contact)->postJson("/customer-api/booking/{$id}/sign", [
+            'signature' => self::SIGNATURE,
+            'terms_accepted' => true,
+            'open_ended_accepted' => true,
+            'terms_version' => $version,
+        ])->assertOk();
+
+        $invoice = Invoice::find(Booking::find($id)->invoice_id);
+        $this->assertSame('inclusive', $invoice->vat_type);
+        $this->assertEquals(8275, $invoice->sub_total);
+        $this->assertEquals(8275, $invoice->grand_total);
+        $this->assertEquals(394.05, $invoice->vatAmount());
+        $this->assertEquals(7880.95, $invoice->taxableSubtotal());
     }
 
     /** @test */

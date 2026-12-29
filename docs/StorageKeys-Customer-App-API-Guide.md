@@ -1,6 +1,6 @@
 # StorageKeys Customer App — Complete API Guide
 
-For the mobile app developer · Version 1.8 · 18 December 2026
+For the mobile app developer · Version 1.9 · 29 December 2026
 
 This guide covers every backend API the StorageKeys customer app needs: sign up, sign in (email, phone, Google, Apple), home, contracts, invoices, payments (N-Genius), orders, profile, move-in / move-out, booking a unit or locker inside the app (section 14, new in v1.1) and account deletion. All examples are real responses from the server, shortened where marked with `…`. Section 19 is a checklist for handling responses, error codes and empty (`null`) fields in the app.
 
@@ -653,7 +653,7 @@ Everything the booking screens need. Do not hard-code prices, discounts, add-ons
 
 ```json
 {
-  "currency": "AED", "vat_rate": 0.05,
+  "currency": "AED", "vat_rate": 0.05, "vat_inclusive": true,
   "extras": [ { "key": "84", "label": "Insurance", "category": "insurance", "price": 100 },
               { "key": "83", "label": "Tape", "category": "packing", "price": 75 } ],
   "billing_frequencies": [ { "id": 124, "months": 1,  "label": "Monthly",        "discount_rate": 0 },
@@ -740,10 +740,13 @@ Response: { "capacity_sqft": 75, "rate_per_sqft_month": 20, "monthly_rent": 1500
             "term_length_id": 125, "rent": 9000, "discount_rate": 0.1, "discount": 900, "extras": 175,
             "extras_breakdown": [ { "key": "83", "label": "Tape", "amount": 75 },
                                   { "key": "84", "label": "Insurance", "amount": 100 } ],
-            "subtotal": 8275, "vat_rate": 0.05, "vat": 413.75, "total": 8688.75, "currency": "AED" }
+            "subtotal": 8275, "vat_rate": 0.05, "vat_inclusive": true, "vat": 394.05,
+            "total_excl_vat": 7880.95, "total": 8275, "currency": "AED" }
 ```
 
-Rule: `rent = monthly_rent × billing_months`, `discount = rent × discount_rate`, `subtotal = rent − discount + extras`, `vat = subtotal × vat_rate`, `total = subtotal + vat`. `monthly_rent` is the sum of the units' monthly prices. Add-ons are a one-off flat price. 422 when a unit is not in the warehouse or not of the chosen type, a locker booking has more than one locker, the billing frequency is not offered, an extra is unknown, or `start_date` is in the past.
+Rule: `rent = monthly_rent × billing_months`, `discount = rent × discount_rate`, `subtotal = rent − discount + extras`.
+
+**VAT is included in the prices (v1.9).** When `vat_inclusive` is `true` (now the default), unit prices and add-ons already contain 5% VAT: `total = subtotal`, and `vat = subtotal − subtotal ÷ (1 + vat_rate)` is the VAT inside it. `total_excl_vat = total − vat`. Show the rows as: Rent, Discount, Extras, **Total**, then a line such as "Includes VAT 5%: AED 394.05". Do not add `vat` to the total. The invoice created for the booking has `vat_type: "inclusive"` and the same total. If `vat_inclusive` is `false`, VAT is added on top: `vat = subtotal × vat_rate`, `total = subtotal + vat`. `monthly_rent` is the sum of the units' monthly prices. Add-ons are a one-off flat price. 422 when a unit is not in the warehouse or not of the chosen type, a locker booking has more than one locker, the billing frequency is not offered, an extra is unknown, or `start_date` is in the past.
 
 #### `POST /booking` (New)
 
@@ -827,7 +830,7 @@ Response: { "signed": true, "booking_id": 40, "status": "awaiting_payment", "con
 
 ```
 Request:  { "method": "card", "return_to": "app" }
-Response: { "booking_id": 40, "invoice_id": 132, "amount": 8688.75, "currency": "AED", "method": "card",
+Response: { "booking_id": 40, "invoice_id": 132, "amount": 8275, "currency": "AED", "method": "card",
             "payment_url": "https://paypage.ngenius-payments.com/?code=…",
             "order_reference": "3f6b1e2a-…", "hold_expires_at": "2026-12-11T10:51:09Z" }
 ```
@@ -856,7 +859,7 @@ Body: `order_reference` from `pay` (optional; the latest payment is used without
 
 ```
 Paid:     { "paid": true, "status": "active", "booking_id": 40, "reference": "SK-2026-00040",
-            "paid_via": "Card", "paid_amount": 8688.75, "paid_at": "2026-12-11T10:21:09Z",
+            "paid_via": "Card", "paid_amount": 8275, "paid_at": "2026-12-11T10:21:09Z",
             "invoice_id": 132, "contract_id": 66, "contract_hashid": "B3AgRMrOD4", "start_date": "2026-12-14" }
 Not paid: { "paid": false, "status": "awaiting_payment", "reference": "SK-2026-00040",
             "message": "The payment is still being processed. Please check again shortly.",
@@ -889,7 +892,7 @@ The customer's bookings, newest first (up to 100). `status` is optional: any boo
 ```json
 { "data": [ { "booking_id": 40, "reference": "SK-2026-00040", "status": "active", "type": "unit",
               "warehouse": "Sharjah Warehouse", "start_date": "2026-12-14", "billing_months": 6,
-              "total": 8688.75, "currency": "AED", "hold_expires_at": null,
+              "total": 8275, "currency": "AED", "hold_expires_at": null,
               "contract_id": 66, "invoice_id": 132, "created_at": "2026-12-11T10:21:08Z" } ] }
 ```
 
@@ -998,7 +1001,7 @@ Over the limit the server answers **429** with a `Retry-After` header (seconds).
 | `/order-list` | New `order_items`. The list now always uses the signed-in customer; sending `customer_id` is no longer needed. |
 | `/update-profile` | `id` optional; new `company_name`, `city`, `address`; email must not belong to another account |
 | `/move-out-request` | Saved as a real move-out (`type: move_out`); refused with 422 while the contract has unpaid invoices |
-| New in v1.3 | **v1.8:** photos from Admin → App Images: `images` in `/booking/config`, and `image_url` on warehouses (no longer always `null`) and floors. **v1.7:** `/update-profile`: `phone` is optional and form errors return 422. Mobile number verification: `/phone/send-otp`, `/phone/verify-otp`, and `phone_verified` / `email_is_private_relay` on every `user`. **v1.6:** `/booking/{id}/pay` takes `return_to: "app"`: pay in Safari / a Chrome Custom Tab (needed for Apple Pay and Google Pay) and come back through `storagekeys://payment-result`. Email/password login no longer signs in a customer deleted by StorageKeys. `/move-request/cancel` and `progress` on `/move-requests`. `user.has_password` in login and social-login. `/reset-password`: 409 `PASSWORD_NOT_SET`. `/customer/register`: duplicate phone refused. `/contract-detail`: `signature_url`. `/booking?status=open`. **v1.5:** `/customer/social-login` asks for `account_type` (and `company_name` for Business) before creating a new account: 422 `ACCOUNT_TYPE_REQUIRED`. Unit `size_sqft` now comes from the unit's size name (for example "100 SQFT"). **v1.4:** the booking config, warehouses, floors, units and quote work without a token (guest booking form). `/sign-contract`: 409 `ALREADY_SIGNED`, 422 for a signature that is not an image. `/upload-estimate-documents`: only PDF, image or Word files. |
+| New in v1.3 | **v1.9:** VAT is included in booking prices: `vat_inclusive` in `/booking/config` and the quote, `total_excl_vat` in the quote, `total` no longer adds VAT, and booking invoices are `vat_type: "inclusive"`. Discounts per billing frequency come from `discount_rate` (6 months 5%, yearly 10%). **v1.8:** photos from Admin → App Images: `images` in `/booking/config`, and `image_url` on warehouses (no longer always `null`) and floors. **v1.7:** `/update-profile`: `phone` is optional and form errors return 422. Mobile number verification: `/phone/send-otp`, `/phone/verify-otp`, and `phone_verified` / `email_is_private_relay` on every `user`. **v1.6:** `/booking/{id}/pay` takes `return_to: "app"`: pay in Safari / a Chrome Custom Tab (needed for Apple Pay and Google Pay) and come back through `storagekeys://payment-result`. Email/password login no longer signs in a customer deleted by StorageKeys. `/move-request/cancel` and `progress` on `/move-requests`. `user.has_password` in login and social-login. `/reset-password`: 409 `PASSWORD_NOT_SET`. `/customer/register`: duplicate phone refused. `/contract-detail`: `signature_url`. `/booking?status=open`. **v1.5:** `/customer/social-login` asks for `account_type` (and `company_name` for Business) before creating a new account: 422 `ACCOUNT_TYPE_REQUIRED`. Unit `size_sqft` now comes from the unit's size name (for example "100 SQFT"). **v1.4:** the booking config, warehouses, floors, units and quote work without a token (guest booking form). `/sign-contract`: 409 `ALREADY_SIGNED`, 422 for a signature that is not an image. `/upload-estimate-documents`: only PDF, image or Word files. |
 | New in v1.2 | `/customer/social-login`: `is_new_user`, 403 `ACCOUNT_DISABLED`. `/customer/login` and `/profile`: `has_password`. `/delete-account`: `confirm` for accounts without a password, `apple_authorization_code`. |
 | New in v1.1 | The 15 in-app booking endpoints under `/booking` (section 14) |
 | New endpoints | `/customer/social-login`, `/set-password`, `/logout`, `/contract-detail`, `/contract-pdf/{id}`, `/invoice-detail`, `/invoice-pdf/{id}`, `/pending-invoices`, `/move-requests` |

@@ -9,8 +9,13 @@
 return [
     'currency' => 'AED',
 
-    // VAT added on top of the booking subtotal (0.05 = 5%).
+    // VAT rate (0.05 = 5%).
     'vat_rate' => (float) env('BOOKING_VAT_RATE', 0.05),
+
+    // true: unit prices and add-ons already include VAT. The total is what
+    // the customer sees, and the VAT inside it is shown on the quote and the
+    // invoice. false: VAT is added on top of the subtotal.
+    'vat_inclusive' => filter_var(env('BOOKING_VAT_INCLUSIVE', true), FILTER_VALIDATE_BOOLEAN),
 
     // Minutes the selected units stay reserved while the customer finishes
     // documents, signing and payment. Starting a payment extends it once.

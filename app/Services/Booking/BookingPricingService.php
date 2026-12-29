@@ -18,6 +18,12 @@ use Illuminate\Support\Facades\Validator;
  *   rent         = monthly_rent × billing_months
  *   discount     = rent × discount_rate      (from the term length)
  *   subtotal     = rent − discount + extras  (add-ons are a one-off flat price)
+ *
+ * VAT inclusive (config booking.vat_inclusive, the default): prices already
+ * contain VAT, so
+ *   total        = subtotal
+ *   vat          = subtotal − subtotal ÷ (1 + vat_rate)   (the VAT inside it)
+ * VAT exclusive:
  *   vat          = subtotal × vat_rate
  *   total        = subtotal + vat
  */
@@ -30,6 +36,11 @@ class BookingPricingService
     public function vatRate(): float
     {
         return (float) config('booking.vat_rate', 0.05);
+    }
+
+    public function vatInclusive(): bool
+    {
+        return (bool) config('booking.vat_inclusive', true);
     }
 
     public function currency(): string
@@ -202,7 +213,11 @@ class BookingPricingService
         $extras = round(array_sum(array_column($breakdown, 'amount')), 2);
         $subtotal = round($rent - $discount + $extras, 2);
         $vatRate = $this->vatRate();
-        $vat = round($subtotal * $vatRate, 2);
+        $inclusive = $this->vatInclusive();
+        $vat = $inclusive
+            ? round($subtotal - $subtotal / (1 + $vatRate), 2)
+            : round($subtotal * $vatRate, 2);
+        $total = $inclusive ? $subtotal : round($subtotal + $vat, 2);
 
         return [
             'capacity_sqft' => $capacity,
@@ -217,8 +232,10 @@ class BookingPricingService
             'extras_breakdown' => $breakdown,
             'subtotal' => $subtotal,
             'vat_rate' => $vatRate,
+            'vat_inclusive' => $inclusive,
             'vat' => $vat,
-            'total' => round($subtotal + $vat, 2),
+            'total_excl_vat' => round($total - $vat, 2),
+            'total' => $total,
             'currency' => $this->currency(),
         ];
     }
