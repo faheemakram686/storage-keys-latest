@@ -562,11 +562,12 @@ class LeaveAssignService extends TenantService
         $this->notify($events['status_assigned'], $user);
 
         if ($statusName === 'status_pending' && !$this->needToAddReview) {
-            $user = $this->model->department->manager->id;
+            // No manager on the department: still notify the other audiences.
+            $user = optional(optional($this->model->department)->manager)->id ?? $user;
         }
 
         if ($this->needToAddReview) {
-            $user = $this->department->parentDepartment->manager_id;
+            $user = optional(optional($this->department)->parentDepartment)->manager_id ?? $user;
         }
 
         if ($statusName === 'status_pending') {

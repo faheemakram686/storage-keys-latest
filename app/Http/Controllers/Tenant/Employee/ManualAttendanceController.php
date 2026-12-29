@@ -78,6 +78,13 @@ class ManualAttendanceController extends Controller
     public function attendanceRequestApi(Request $request)
     {
         try {
+            // Only staff who may create attendance can add it for someone else.
+            if (!$request->filled('employee_id')) {
+                $request->merge(['employee_id' => auth()->id()]);
+            }
+            if ((int) $request->get('employee_id') !== (int) auth()->id() && !auth()->user()->can('create_attendances')) {
+                return response()->json(['status' => false, 'message' => 'You can only add attendance for yourself.'], 403);
+            }
 
             $this->departmentAuthentications($request->get('employee_id'), true);
 

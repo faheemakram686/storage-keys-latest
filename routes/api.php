@@ -144,7 +144,7 @@ Route::middleware(['auth:sanctum', 'token.type:employee'])->group(function () {
     Route::get('/checkPunchIn',[AttendancePunchInController::class, 'checkPunchInAPI']);
     Route::post('/punch-In',[AttendanceController::class, 'punchInApi']);
     Route::post('/punch-Out',[AttendanceController::class, 'punchOutApi']);
-    Route::post('/attendanceRequest',[ManualAttendanceController::class, 'attendanceRequestApi']);
+    Route::post('/attendanceRequest',[ManualAttendanceController::class, 'attendanceRequestApi'])->middleware('check_behavior');
     Route::get('/getAttendanceRequests',[AttendanceRequestController::class, 'getRequestsApi']);
 
     //app settings api
@@ -155,6 +155,23 @@ Route::middleware(['auth:sanctum', 'token.type:employee'])->group(function () {
     Route::post('/attendanceslog',[AttendanceLogController::class, 'attendencelogAPI']);
     Route::post('/attendenceRequestCancel',[AttendanceStatusController::class, 'updateCancelAPI']);
     Route::post('/leaveAllowance',[EmployeeLeaveAllowanceController::class, 'leaveAllowanceAPI']);
+
+    // Employee app v2: attendance with dates, past-date and on-behalf
+    // attendance, and leave (balances, apply, history, cancel, approvals).
+    Route::middleware('check_behavior')->group(function () {
+        Route::get('/attendance/today', [\App\Http\Controllers\Tenant\Employee\EmployeeAppAttendanceController::class, 'today']);
+        Route::post('/attendance/manual', [\App\Http\Controllers\Tenant\Employee\EmployeeAppAttendanceController::class, 'manual'])
+            ->middleware('throttle:20,1');
+        Route::get('/attendance/employees', [\App\Http\Controllers\Tenant\Employee\EmployeeAppAttendanceController::class, 'employees']);
+
+        Route::get('/leave/balances', [\App\Http\Controllers\Tenant\Leave\EmployeeAppLeaveController::class, 'balances']);
+        Route::post('/leave/apply', [\App\Http\Controllers\Tenant\Leave\EmployeeAppLeaveController::class, 'apply'])
+            ->middleware('throttle:20,1');
+        Route::get('/leave/history', [\App\Http\Controllers\Tenant\Leave\EmployeeAppLeaveController::class, 'history']);
+        Route::post('/leave/{id}/cancel', [\App\Http\Controllers\Tenant\Leave\EmployeeAppLeaveController::class, 'cancel'])->whereNumber('id');
+        Route::get('/leave/requests', [\App\Http\Controllers\Tenant\Leave\EmployeeAppLeaveController::class, 'requests']);
+        Route::post('/leave/{id}/status', [\App\Http\Controllers\Tenant\Leave\EmployeeAppLeaveController::class, 'review'])->whereNumber('id');
+    });
 
     //account deletion (employee app)
     Route::get('/delete-account-reasons',[AuthController::class, 'deleteAccountReasons']);

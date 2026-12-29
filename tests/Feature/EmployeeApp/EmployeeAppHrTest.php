@@ -1,0 +1,248 @@
+<?php
+
+namespace Tests\Feature\EmployeeApp;
+
+use App\Models\Core\Auth\User;
+use App\Models\Tenant\Leave\Leave;
+use Carbon\Carbon;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Laravel\Sanctum\Sanctum;
+use Tests\CreatesApplication;
+
+/**
+ * Employee app attendance and leave API (routes/api.php, "Employee app v2").
+ *
+ * Needs the HR seed data (statuses, roles, leave types, working shift). The
+ * main local database has none, so run it against a seeded copy:
+ *   DB_DATABASE=storage_keys_hrtest php vendor/bin/phpunit tests/Feature/EmployeeApp
+ * Without that data the tests are skipped.
+ */
+class EmployeeAppHrTest extends BaseTestCase
+{
+    use CreatesApplication;
+    use DatabaseTransactions;
+
+    private User $admin;
+    private User $employee;
+    private User $colleague;
+    private int $leaveTypeId;
+
+    protected function setUp(): void
+    {
+        // Tenant models fill tenant_id only outside the console; behave like a web request.
+        putenv('APP_RUNNING_IN_CONSOLE=false');
+        $_ENV['APP_RUNNING_IN_CONSOLE'] = $_SERVER['APP_RUNNING_IN_CONSOLE'] = 'false';
+        parent::setUp();
+
+        // Services memoize records in a static cache that would survive between tests.
+        foreach ([\App\Services\Tenant\Attendance\AttendanceService::class, \App\Services\Tenant\Leave\LeaveAssignService::class] as $class) {
+            $prop = (new \ReflectionClass($class))->getProperty('memoized');
+            $prop->setAccessible(true);
+            $prop->setValue(null, []);
+        }
+
+        if (!DB::table('statuses')->where('type', 'leave')->exists() || !DB::table('working_shifts')->exists()) {
+            $this->markTestSkipped('Needs the HR seed data: DB_DATABASE=storage_keys_hrtest.');
+        }
+
+        $this->admin = User::query()->whereHas('roles', fn ($q) => $q->where('is_admin', 1))->orderBy('id')->firstOrFail();
+        $employeeRole = DB::table('roles')->where('name', 'Employee')->value('id');
+        $this->employee = $this->makeEmployee('emp', $employeeRole);
+        $this->colleague = $this->makeEmployee('col', $employeeRole);
+
+        $this->leaveTypeId = (int) DB::table('leave_types')->where('type', 'paid')->orderBy('id')->value('id');
+        [$start, $end] = [Carbon::now()->startOfYear(), Carbon::now()->endOfYear()];
+        foreach ([$this->employee, $this->colleague] as $user) {
+            DB::table('user_leaves')->insert([
+                'user_id' => $user->id, 'leave_type_id' => $this->leaveTypeId, 'amount' => 10,
+                'start_date' => $start, 'end_date' => $end, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+    }
+
+    /** @test */
+    public function punch_in_and_out_return_the_date_and_time()
+    {
+        Sanctum::actingAs($this->employee);
+        $today = Carbon::now('Asia/Dubai')->toDateString();
+
+        $this->getJson('/api/attendance/today?timeZone=Asia/Dubai')->assertOk()
+            ->assertJsonPath('data.date', $today)
+            ->assertJsonPath('data.punched_in', false);
+
+        $this->postJson('/api/punch-In?timeZone=Asia/Dubai', ['today' => now()->toDateString(), 'note' => 'in'])
+            ->assertOk()
+            ->assertJsonPath('status', true)
+            ->assertJsonPath('data.punch_in.date', $today)
+            ->assertJsonPath('data.punch_in.timezone', 'Asia/Dubai');
+
+        $this->getJson('/api/attendance/today?timeZone=Asia/Dubai')->assertOk()
+            ->assertJsonPath('data.punched_in', true)
+            ->assertJsonPath('data.punch_in.date', $today);
+
+        $this->postJson('/api/punch-Out?timeZone=Asia/Dubai', ['note' => 'out'])
+            ->assertOk()
+            ->assertJsonPath('data.punch_out.date', $today);
+
+        $this->getJson('/api/attendance/today?timeZone=Asia/Dubai')->assertOk()
+            ->assertJsonPath('data.punched_in', false)
+            ->assertJsonCount(1, 'data.punches');
+    }
+
+    /** @test */
+    public function an_employee_adds_attendance_for_an_earlier_date_but_not_for_someone_else()
+    {
+        Sanctum::actingAs($this->employee);
+        $date = $this->pastWeekday(3);
+
+        $this->postJson('/api/attendance/manual?timeZone=Asia/Dubai', [
+            'date' => $date, 'in_time' => '09:00', 'out_time' => '18:00', 'note' => 'Forgot to punch',
+        ])->assertOk()
+            ->assertJsonPath('data.punch_in.date', $date)
+            ->assertJsonPath('data.punch_in.time', '09:00')
+            ->assertJsonPath('data.punch_out.time', '18:00');
+
+        $this->assertDatabaseHas('attendances', ['user_id' => $this->employee->id, 'in_date' => $date]);
+
+        // Not for a colleague, on the new and on the old endpoint.
+        $this->postJson('/api/attendance/manual', [
+            'employee_id' => $this->colleague->id, 'date' => $date, 'in_time' => '09:00', 'out_time' => '18:00', 'note' => 'x',
+        ])->assertStatus(403);
+        $this->postJson('/api/attendanceRequest', [
+            'employee_id' => $this->colleague->id, 'in_date' => $date, 'in_time' => $date . ' 05:00:00', 'out_time' => $date . ' 14:00:00', 'note' => 'x',
+        ])->assertStatus(403);
+        $this->getJson('/api/attendance/employees')->assertStatus(403);
+
+        // A future date is refused.
+        $this->postJson('/api/attendance/manual', [
+            'date' => now()->addDays(2)->toDateString(), 'in_time' => '09:00', 'out_time' => '18:00', 'note' => 'x',
+        ])->assertStatus(422);
+    }
+
+    /** @test */
+    public function an_admin_adds_approved_attendance_for_an_employee()
+    {
+        Sanctum::actingAs($this->admin);
+        $date = $this->pastWeekday(2);
+
+        $list = $this->getJson('/api/attendance/employees')->assertOk()->json('data');
+        $this->assertContains($this->employee->id, array_column($list, 'id'));
+
+        $this->postJson('/api/attendance/manual?timeZone=Asia/Dubai', [
+            'employee_id' => $this->employee->id, 'date' => $date, 'in_time' => '08:30', 'out_time' => '17:30', 'note' => 'Added by admin',
+        ])->assertOk()->assertJsonPath('data.approval', 'approved');
+
+        $approved = DB::table('statuses')->where('type', 'attendance')->where('name', 'status_approve')->value('id');
+        $this->assertDatabaseHas('attendances', ['user_id' => $this->employee->id, 'in_date' => $date, 'status_id' => $approved]);
+    }
+
+    /** @test */
+    public function an_employee_sees_balances_applies_and_cancels_leave()
+    {
+        Sanctum::actingAs($this->employee);
+
+        $type = collect($this->getJson('/api/leave/balances')->assertOk()->json('data.types'))
+            ->firstWhere('leave_type_id', $this->leaveTypeId);
+        $this->assertEquals(10, $type['allowance']);
+        $this->assertEquals(10, $type['available']);
+
+        // Balances cover the current leave year, so the leave must fall inside it.
+        $day = $this->futureWeekday(1);
+        if (substr($day, 0, 4) !== Carbon::now('Asia/Dubai')->format('Y')) {
+            $this->markTestSkipped('No working day left in this leave year.');
+        }
+        $applied = $this->postJson('/api/leave/apply', [
+            'leave_type_id' => $this->leaveTypeId, 'leave_duration' => 'single_day', 'date' => $day, 'note' => 'Family event',
+        ])->assertCreated()
+            ->assertJsonPath('data.status', 'pending')
+            ->assertJsonPath('data.start_date', $day)
+            ->json('data');
+
+        $type = collect($this->getJson('/api/leave/balances')->json('data.types'))->firstWhere('leave_type_id', $this->leaveTypeId);
+        $this->assertEquals(1, $type['pending']);
+        $this->assertEquals(9, $type['available']);
+
+        $this->getJson('/api/leave/history?status=pending')->assertOk()->assertJsonPath('data.0.id', $applied['id']);
+
+        // Not on behalf of a colleague without "assign_leaves".
+        $this->postJson('/api/leave/apply', [
+            'employee_id' => $this->colleague->id, 'leave_type_id' => $this->leaveTypeId, 'leave_duration' => 'single_day', 'date' => $day, 'note' => 'x',
+        ])->assertStatus(403);
+        $this->getJson('/api/leave/requests')->assertStatus(403);
+
+        $this->postJson("/api/leave/{$applied['id']}/cancel")->assertOk()->assertJsonPath('data.status', 'canceled');
+    }
+
+    /** @test */
+    public function an_admin_applies_on_behalf_and_approves_requests()
+    {
+        // The employee asks for two days.
+        Sanctum::actingAs($this->employee);
+        $request = $this->postJson('/api/leave/apply', [
+            'leave_type_id' => $this->leaveTypeId, 'leave_duration' => 'multi_day',
+            'start_date' => $this->futureWeekday(8), 'end_date' => $this->futureWeekday(9), 'note' => 'Trip',
+        ])->assertCreated()->json('data');
+
+        Sanctum::actingAs($this->admin);
+
+        // Apply On Behalf of the colleague: approved at once.
+        $this->postJson('/api/leave/apply', [
+            'employee_id' => $this->colleague->id, 'leave_type_id' => $this->leaveTypeId,
+            'leave_duration' => 'first_half', 'date' => $this->futureWeekday(6), 'note' => 'Doctor',
+        ])->assertCreated()->assertJsonPath('data.status', 'approved');
+
+        $pending = $this->getJson('/api/leave/requests')->assertOk()->json('data');
+        $this->assertContains($request['id'], array_column($pending, 'id'));
+
+        $this->postJson("/api/leave/{$request['id']}/status", ['status' => 'approved', 'note' => 'OK'])
+            ->assertOk()->assertJsonPath('data.status', 'approved');
+
+        $this->getJson('/api/leave/balances?employee_id=' . $this->colleague->id)->assertOk();
+    }
+
+    protected function tearDown(): void
+    {
+        putenv('APP_RUNNING_IN_CONSOLE');
+        unset($_ENV['APP_RUNNING_IN_CONSOLE'], $_SERVER['APP_RUNNING_IN_CONSOLE']);
+        parent::tearDown();
+    }
+
+    private function makeEmployee(string $prefix, $roleId): User
+    {
+        $user = User::query()->forceCreate([
+            'first_name' => ucfirst($prefix), 'last_name' => 'Tester',
+            'email' => $prefix . uniqid() . '@example.test', 'password' => Hash::make('secret123'),
+            'status_id' => DB::table('statuses')->where('type', 'user')->where('name', 'status_active')->value('id') ?? 1,
+            'is_in_employee' => 1,
+            'status' => 1,
+        ]);
+        $user->roles()->sync([$roleId]);
+        $user->departments()->attach(DB::table('departments')->orderBy('id')->value('id'), ['start_date' => now()->subYear()]);
+        DB::table('profiles')->insert(['user_id' => $user->id, 'employee_id' => strtoupper($prefix) . random_int(1000, 9999), 'joining_date' => now()->subYear()->toDateString(), 'gender' => 'male', 'created_at' => now(), 'updated_at' => now()]);
+
+        return $user->fresh();
+    }
+
+    private function pastWeekday(int $daysAgo): string
+    {
+        $d = Carbon::now('Asia/Dubai')->subDays($daysAgo);
+        while ($d->isWeekend()) {
+            $d->subDay();
+        }
+
+        return $d->toDateString();
+    }
+
+    private function futureWeekday(int $daysAhead): string
+    {
+        $d = Carbon::now('Asia/Dubai')->addDays($daysAhead);
+        while ($d->isWeekend()) {
+            $d->addDay();
+        }
+
+        return $d->toDateString();
+    }
+}

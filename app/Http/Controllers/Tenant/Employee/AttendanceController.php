@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Tenant\Employee;
 use App\Http\Controllers\Controller;
 use App\Models\Core\Auth\User;
 use App\Repositories\Core\Status\StatusRepository;
+use App\Models\Tenant\Attendance\AttendanceDetails;
 use App\Services\Tenant\Attendance\AttendanceService;
+use App\Support\EmployeeAppTime;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -53,9 +55,13 @@ class AttendanceController extends Controller
                     ->punchIn();
             });
 
+            $open = AttendanceDetails::getUnPunchedOut($user->id);
+
             return response()->json([
                 'status' => true,
-                'message' => __t('punched_in_successfully')
+                'message' => __t('punched_in_successfully'),
+                // The punch with its date and local time (v2 of the employee API).
+                'data' => ['punch_in' => EmployeeAppTime::stamp(optional($open)->in_time ?? nowFromApp())],
             ]);
 
         } catch (\Throwable $th) {
@@ -84,9 +90,19 @@ class AttendanceController extends Controller
             }
         );
 
+        $last = AttendanceDetails::query()
+            ->whereHas('attendance', fn ($q) => $q->where('user_id', $user->id))
+            ->whereNotNull('out_time')
+            ->latest('out_time')
+            ->first();
+
         return response()->json([
             'status' => true,
-            'message' => __t('punched_out_successfully')
+            'message' => __t('punched_out_successfully'),
+            'data' => [
+                'punch_in' => EmployeeAppTime::stamp(optional($last)->in_time),
+                'punch_out' => EmployeeAppTime::stamp(optional($last)->out_time ?? nowFromApp()),
+            ],
         ]);
         } catch (\Throwable $th) {
             return response()->json([
