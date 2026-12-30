@@ -7,6 +7,7 @@ This guide covers the attendance and leave features of the employee app:
 - the date in punch in and punch out
 - attendance for an earlier date
 - attendance that an admin adds for an employee
+- automatic punch-out when the employee leaves the work location (section 7)
 - leave balances, leave applications (also on behalf of another employee), leave history and leave approvals
 - the attendance calendar with every swipe, who is in today, the holiday calendar and payslips (section 6, new in 1.1)
 
@@ -249,6 +250,7 @@ The employee cancels their own leave. The response has the updated leave, with `
 
 - The default `status` is `pending`.
 - Each item is a leave (see 4.6) plus `"employee": { "id": 12, "name": "Ali Khan" }`.
+- The list is paged like the history: 20 per page by default, `per_page` at most 50, and `meta` with `{ current_page, last_page, total }`. Load the next `page` until `current_page` equals `last_page`, or the app shows only the first 20.
 - Users who are not approvers get 403. Use that to hide the Approvals tab.
 
 **Approve or reject:** `POST /leave/{id}/status`
@@ -422,3 +424,76 @@ This returns the employee's own payslips, newest first. Only payslips that HR ha
 ### 6.5 Payslip PDF: `GET /payslips/{id}/pdf`
 
 This returns the same PDF as the web panel. Send the Bearer token with it and open or save the file in the app. Add `?download=1` to get it as a download. Another employee's payslip returns 404.
+
+## 7. Auto punch-out when the employee leaves the work location (new in 1.3)
+
+The admin sets the work sites in the web panel (Settings → Work locations): name, latitude, longitude, radius in metres (default 200), grace time in minutes (default 10), auto punch-out on or off, and the departments the site is for. A site with no departments is for everyone who is not in a department with its own site.
+
+### 7.1 The rule for the employee: `GET /attendance/work-location`
+
+```json
+{ "status": true, "data": { "enabled": true, "name": "Head Office", "latitude": 25.2048, "longitude": 55.2708, "radius_m": 200, "grace_minutes": 10, "max_accuracy_m": 100 } }
+```
+
+`data` is `null`, or `enabled` is `false`, when there is no rule for this employee: then the app does nothing.
+
+### 7.2 Report the position: `POST /attendance/location-event`
+
+Send it while the employee is punched in, about every 5 minutes, and also when the phone reports leaving the site. At most 30 per minute.
+
+```json
+{ "latitude": 25.2148, "longitude": 55.2708, "accuracy_m": 15, "captured_at": "2026-12-30 14:05:00" }
+```
+
+- `captured_at` is the employee's local time, `YYYY-MM-DD HH:mm:ss`, like the rest of the API (send `timeZone`). It may be left out: the server then uses the time it receives the event. A time in the future counts as now.
+- `accuracy_m` is optional. Readings less accurate than 100 m are ignored.
+
+The server decides:
+
+| `data.reason` | `auto_punched_out` | Meaning |
+|---|---|---|
+| `no_work_location` | false | No site for this employee, or auto punch-out is off |
+| `not_punched_in` | false | Nothing to close |
+| `low_accuracy` | false | `accuracy_m` above 100, ignored |
+| `before_punch_in` | false | The reading is older than the punch in |
+| `inside` | false | Inside the radius. Also restarts the grace time. `distance_m` is given |
+| `outside_waiting` | false | Outside, but not yet for the whole grace time. Gives `distance_m`, `outside_since` and `punch_out_after` (time objects) |
+| `left_work_location` | **true** | Outside for the whole grace time: the punch is closed |
+
+When the punch is closed:
+
+```json
+{
+  "status": true,
+  "message": "Auto punched out: left work location.",
+  "data": {
+    "auto_punched_out": true,
+    "reason": "left_work_location",
+    "punch_in":  { "date": "2026-12-30", "day": "Wednesday", "time": "09:02", "...": "..." },
+    "punch_out": { "date": "2026-12-30", "day": "Wednesday", "time": "14:05", "...": "..." }
+  }
+}
+```
+
+The rules:
+
+- **Out time** is the time of the **first reading outside** the radius, not the time of the event that closed the punch.
+- **Grace time:** one reading outside never closes a punch. The employee has to be outside for `grace_minutes` in a row. A reading inside starts it again.
+- **No events, no punch-out:** if the phone sends nothing (location off, app killed), the punch stays open.
+- **Manual still works:** the employee can punch out by hand at any time, as before.
+- Only the signed-in employee's own open punch is closed.
+
+### 7.3 Showing auto punch-outs
+
+Each punch in `GET /attendance/today` (`data.punches`) and each swipe in `GET /attendance/calendar` now has:
+
+```json
+"auto_punched_out": true, "reason": "left_work_location"
+```
+
+Both are `false` and `null` for normal punches. Show a label such as "Auto punched out: left work location". In the web panel the punch has the note "Auto punched out: left work location (Head Office)", and its location column shows the site and the distance.
+
+### 7.4 Privacy
+
+Readings are not stored. While the employee is outside, the server keeps only the time of the first reading outside, until they are back inside or the punch is closed (at most a day). When a punch is closed, the position of the reading that closed it is saved with the punch, so managers can see why.
+

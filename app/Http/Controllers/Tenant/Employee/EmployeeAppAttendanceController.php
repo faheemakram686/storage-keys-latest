@@ -206,7 +206,7 @@ class EmployeeAppAttendanceController extends Controller
             'id' => $d->id,
             'punch_in' => EmployeeAppTime::stamp($d->in_time),
             'punch_out' => EmployeeAppTime::stamp($d->out_time),
-        ];
+        ] + \App\Support\WorkLocation::autoInfo($d);
     }
 
     private function fail(int $code, string $message): JsonResponse

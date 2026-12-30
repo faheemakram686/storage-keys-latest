@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Hash;
 use Laravel\Sanctum\Sanctum;
 use App\Notifications\Tenant\LeaveNotification;
 use App\Support\LeaveCc;
+use App\Support\WorkLocation;
 use Illuminate\Support\Facades\Notification;
 use Tests\CreatesApplication;
 
@@ -394,6 +395,85 @@ class EmployeeAppHrTest extends BaseTestCase
             'attendance_id' => $attendanceId, 'in_time' => $in->format('Y-m-d H:i:s'), 'out_time' => null,
             'status_id' => $approved, 'created_at' => now(), 'updated_at' => now(),
         ]);
+    }
+
+    /** @test */
+    public function the_employee_is_punched_out_after_leaving_the_work_location_for_the_grace_time()
+    {
+        // Head Office in Dubai, 200 m radius, 10 minutes grace, for everyone.
+        WorkLocation::save([['name' => 'Head Office', 'latitude' => 25.2048, 'longitude' => 55.2708, 'radius_m' => 200, 'grace_minutes' => 10, 'enabled' => true]]);
+        $this->openPunch($this->employee, Carbon::now('UTC')->subHours(3));
+        Sanctum::actingAs($this->employee);
+        $at = fn (int $minutesAgo) => Carbon::now('Asia/Dubai')->subMinutes($minutesAgo)->format('Y-m-d H:i:s');
+        $away = ['latitude' => 25.2148, 'longitude' => 55.2708, 'accuracy_m' => 15]; // about 1.1 km north
+
+        $this->getJson('/api/attendance/work-location?timeZone=Asia/Dubai')->assertOk()
+            ->assertJsonPath('data.enabled', true)->assertJsonPath('data.name', 'Head Office')->assertJsonPath('data.radius_m', 200);
+
+        // Inside: nothing happens.
+        $this->postJson('/api/attendance/location-event?timeZone=Asia/Dubai', ['latitude' => 25.2049, 'longitude' => 55.2709, 'accuracy_m' => 10, 'captured_at' => $at(70)])
+            ->assertOk()->assertJsonPath('data.auto_punched_out', false)->assertJsonPath('data.reason', 'inside');
+
+        // A poor GPS fix outside is ignored.
+        $this->postJson('/api/attendance/location-event?timeZone=Asia/Dubai', ['accuracy_m' => 500, 'captured_at' => $at(65)] + $away)
+            ->assertOk()->assertJsonPath('data.reason', 'low_accuracy');
+
+        // First reading outside: waits for the grace time.
+        $this->postJson('/api/attendance/location-event?timeZone=Asia/Dubai', ['captured_at' => $at(60)] + $away)
+            ->assertOk()->assertJsonPath('data.auto_punched_out', false)->assertJsonPath('data.reason', 'outside_waiting');
+
+        // Still outside 12 minutes later: punched out at the first reading outside.
+        $this->postJson('/api/attendance/location-event?timeZone=Asia/Dubai', ['captured_at' => $at(48)] + $away)
+            ->assertOk()
+            ->assertJsonPath('data.auto_punched_out', true)
+            ->assertJsonPath('data.reason', 'left_work_location')
+            ->assertJsonPath('data.punch_out.time', Carbon::now('Asia/Dubai')->subMinutes(60)->format('H:i'));
+
+        $today = $this->getJson('/api/attendance/today?timeZone=Asia/Dubai')->assertOk()->assertJsonPath('data.punched_in', false)->json('data.punches');
+        $this->assertTrue(collect($today)->contains(fn ($p) => $p['auto_punched_out'] && $p['reason'] === 'left_work_location'));
+
+        // Once out, later events do nothing.
+        $this->postJson('/api/attendance/location-event?timeZone=Asia/Dubai', ['captured_at' => $at(30)] + $away)
+            ->assertOk()->assertJsonPath('data.reason', 'not_punched_in');
+    }
+
+    /** @test */
+    public function coming_back_inside_restarts_the_grace_time_and_a_site_that_is_off_does_nothing()
+    {
+        WorkLocation::save([['name' => 'Warehouse', 'latitude' => 25.2048, 'longitude' => 55.2708, 'radius_m' => 200, 'grace_minutes' => 10, 'enabled' => true]]);
+        $this->openPunch($this->employee, Carbon::now('UTC')->subHours(3));
+        Sanctum::actingAs($this->employee);
+        $at = fn (int $minutesAgo) => Carbon::now('Asia/Dubai')->subMinutes($minutesAgo)->format('Y-m-d H:i:s');
+        $away = ['latitude' => 25.2148, 'longitude' => 55.2708];
+        $home = ['latitude' => 25.2048, 'longitude' => 55.2708];
+
+        $this->postJson('/api/attendance/location-event?timeZone=Asia/Dubai', ['captured_at' => $at(40)] + $away)->assertJsonPath('data.reason', 'outside_waiting');
+        $this->postJson('/api/attendance/location-event?timeZone=Asia/Dubai', ['captured_at' => $at(35)] + $home)->assertJsonPath('data.reason', 'inside');
+        $this->postJson('/api/attendance/location-event?timeZone=Asia/Dubai', ['captured_at' => $at(30)] + $away)->assertJsonPath('data.reason', 'outside_waiting');
+        $this->postJson('/api/attendance/location-event?timeZone=Asia/Dubai', ['captured_at' => $at(25)] + $away)->assertJsonPath('data.auto_punched_out', false);
+
+        // The admin switches the site off: events are ignored.
+        WorkLocation::save([['id' => 1, 'name' => 'Warehouse', 'latitude' => 25.2048, 'longitude' => 55.2708, 'radius_m' => 200, 'grace_minutes' => 10, 'enabled' => false]]);
+        $this->postJson('/api/attendance/location-event?timeZone=Asia/Dubai', ['captured_at' => $at(5)] + $away)->assertJsonPath('data.reason', 'no_work_location');
+        $this->getJson('/api/attendance/today?timeZone=Asia/Dubai')->assertJsonPath('data.punched_in', true);
+    }
+
+    /** @test */
+    public function the_work_locations_page_saves_sites_per_department()
+    {
+        $this->withoutMiddleware(\App\Http\Middleware\VerifyCsrfToken::class);
+        $sales = $this->makeDepartment('Sales', null);
+        $this->actingAs($this->admin)->get('/admin/work-locations')->assertOk()->assertSee('Work locations');
+        $this->actingAs($this->admin)->post('/admin/work-locations', ['sites' => [
+            ['id' => 0, 'name' => 'Sales Office', 'latitude' => '25.30', 'longitude' => '55.40', 'radius_m' => 300, 'grace_minutes' => 5, 'enabled' => '1', 'department_ids' => [$sales]],
+            ['id' => 0, 'name' => '', 'latitude' => '', 'longitude' => ''],
+        ]])->assertRedirect('/admin/work-locations');
+
+        $sites = WorkLocation::all();
+        $this->assertCount(1, $sites);
+        $this->assertSame([$sales], $sites[0]['department_ids']);
+        $this->assertTrue($sites[0]['enabled']);
+        $this->assertNull(WorkLocation::forEmployee($this->employee)); // the employee is not in Sales
     }
 
     /** @test */

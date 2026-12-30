@@ -145,6 +145,10 @@ require __DIR__.'/auth.php';
     Route::get('leave-cc', [Backend\LeaveCcController::class, 'index'])->middleware('can:update_leave_settings')->name('leave-cc.index');
     Route::post('leave-cc', [Backend\LeaveCcController::class, 'store'])->middleware('can:update_leave_settings')->name('leave-cc.store');
 
+    // Sites for the employee app's automatic punch-out
+    Route::get('work-locations', [Backend\WorkLocationController::class, 'index'])->middleware('can:update_attendance_settings')->name('work-locations.index');
+    Route::post('work-locations', [Backend\WorkLocationController::class, 'store'])->middleware('can:update_attendance_settings')->name('work-locations.store');
+
     //storage-unit-leve routes
     Route::any('storage-unit-level', [StorageUnitLevelController::class,'index'])->name('storage-unit-level.index');
     Route::any('save-storage-level', [StorageUnitLevelController::class,'saveStorageLevel']);

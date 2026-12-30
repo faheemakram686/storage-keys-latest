@@ -163,6 +163,10 @@ Route::middleware(['auth:sanctum', 'token.type:employee'])->group(function () {
         Route::post('/attendance/manual', [\App\Http\Controllers\Tenant\Employee\EmployeeAppAttendanceController::class, 'manual'])
             ->middleware('throttle:20,1');
         Route::get('/attendance/employees', [\App\Http\Controllers\Tenant\Employee\EmployeeAppAttendanceController::class, 'employees']);
+        // Automatic punch-out when the employee leaves the work location.
+        Route::get('/attendance/work-location', [\App\Http\Controllers\Tenant\Employee\EmployeeAppWorkLocationController::class, 'show']);
+        Route::post('/attendance/location-event', [\App\Http\Controllers\Tenant\Employee\EmployeeAppWorkLocationController::class, 'event'])
+            ->middleware('throttle:30,1');
 
         Route::get('/leave/balances', [\App\Http\Controllers\Tenant\Leave\EmployeeAppLeaveController::class, 'balances']);
         Route::post('/leave/apply', [\App\Http\Controllers\Tenant\Leave\EmployeeAppLeaveController::class, 'apply'])

@@ -326,6 +326,12 @@
                                             <span class="nk-menu-text">Contract Templates</span></a>
                                     </li>
                                         @endif
+                                        @if($role->hasPermission('update_attendance_settings'))
+                                    <li class="nk-menu-item">
+                                        <a href="{{ route('work-locations.index') }}" class="nk-menu-link" data-original-title="" title="">
+                                            <span class="nk-menu-text">Work locations</span></a>
+                                    </li>
+                                        @endif
                                         @if($role->hasPermission('update_leave_settings'))
                                     <li class="nk-menu-item">
                                         <a href="{{ route('leave-cc.index') }}" class="nk-menu-link" data-original-title="" title="">

@@ -56,7 +56,7 @@ class EmployeeAppHrInfoController extends Controller
             ->where('status_id', $approved)
             ->whereBetween('in_time', [$first->copy()->utc(), $last->copy()->endOfDay()->utc()])
             ->orderBy('in_time')
-            ->get(['id', 'attendance_id', 'in_time', 'out_time'])
+            ->get(['id', 'attendance_id', 'in_time', 'out_time', 'out_ip_data'])
             ->groupBy(fn (AttendanceDetails $d) => Carbon::parse($d->in_time, 'UTC')->timezone($zone)->toDateString());
 
         $leaves = $this->approvedLeaves($user, $first, $last, $zone);
@@ -129,7 +129,7 @@ class EmployeeAppHrInfoController extends Controller
                     'id' => $d->id,
                     'in' => EmployeeAppTime::stamp($d->in_time),
                     'out' => EmployeeAppTime::stamp($d->out_time),
-                ])->values(),
+                ] + \App\Support\WorkLocation::autoInfo($d))->values(),
             ];
         }
 
