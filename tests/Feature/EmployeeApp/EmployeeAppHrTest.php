@@ -346,6 +346,56 @@ class EmployeeAppHrTest extends BaseTestCase
     }
 
     /** @test */
+    public function a_forgotten_punch_out_does_not_block_a_later_manual_entry()
+    {
+        // The employee punched in 10 days ago and never punched out.
+        $this->openPunch($this->employee, Carbon::now('UTC')->subDays(10)->setTime(5, 0));
+        $date = $this->pastWeekday(2);
+
+        Sanctum::actingAs($this->admin);
+        $this->postJson('/api/attendance/manual?timeZone=Asia/Dubai', [
+            'employee_id' => $this->employee->id, 'date' => $date, 'in_time' => '09:00', 'out_time' => '18:00', 'note' => 'Added by admin',
+        ])->assertOk()->assertJsonPath('data.approval', 'approved');
+
+        // The old endpoint the app uses as well.
+        $other = $this->pastWeekday(3);
+        $this->postJson('/api/attendanceRequest', [
+            'employee_id' => $this->employee->id, 'in_date' => $other,
+            'in_time' => $other . ' 05:00:00', 'out_time' => $other . ' 14:00:00', 'note' => 'Added by admin',
+        ])->assertOk();
+    }
+
+    /** @test */
+    public function a_punch_still_open_today_blocks_an_entry_after_it()
+    {
+        $this->openPunch($this->employee, Carbon::now('UTC')->subHours(3));
+        $today = Carbon::now('UTC')->toDateString();
+
+        Sanctum::actingAs($this->admin);
+        $r = $this->postJson('/api/attendanceRequest', [
+            'employee_id' => $this->employee->id, 'in_date' => $today,
+            'in_time' => Carbon::now('UTC')->subHours(2)->format('Y-m-d H:i:s'),
+            'out_time' => Carbon::now('UTC')->subHour()->format('Y-m-d H:i:s'), 'note' => 'x',
+        ]);
+        $r->assertJsonPath('message', 'Employee is punched In in previous date.');
+    }
+
+    private function openPunch(User $user, Carbon $in): void
+    {
+        $approved = DB::table('statuses')->where('type', 'attendance')->where('name', 'status_approve')->value('id');
+        $attendanceId = DB::table('attendances')->insertGetId([
+            'user_id' => $user->id, 'in_date' => $in->toDateString(), 'status_id' => $approved,
+            'tenant_id' => DB::table('departments')->value('tenant_id'),
+            'working_shift_id' => DB::table('working_shifts')->value('id'),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('attendance_details')->insert([
+            'attendance_id' => $attendanceId, 'in_time' => $in->format('Y-m-d H:i:s'), 'out_time' => null,
+            'status_id' => $approved, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    /** @test */
     public function an_admins_own_leave_waits_for_their_manager_and_cc_is_notified()
     {
         Notification::fake();

@@ -410,12 +410,20 @@ class AttendanceService extends TenantService
     public
     function checkPreviousPunchIn(): AttendanceService
     {
+        // Only a punch that is still open around the requested time blocks it.
+        // A punch left open for more than a day before the entry was a
+        // forgotten punch out: it must not block every later date.
+        $outTime = $this->carbon($this->getAttr('out_time'))->toDateTime();
+        $from = Carbon::parse($this->carbon($this->getAttr('in_time') ?: $this->getAttr('out_time'))->toDateTime(), 'UTC')
+            ->subDay()->format('Y-m-d H:i:s');
+
         $is_previous_punch_in = $this->model
             ->attendances()
-            ->whereHas('details', function (Builder $builder) {
+            ->whereHas('details', function (Builder $builder) use ($outTime, $from) {
                 $builder
                     ->whereNull('out_time')
-                    ->where('in_time', '<=', $this->carbon($this->getAttr('out_time'))->toDateTime());
+                    ->where('in_time', '<=', $outTime)
+                    ->where('in_time', '>=', $from);
             })
             ->exists();
 

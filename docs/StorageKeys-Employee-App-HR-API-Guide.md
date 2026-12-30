@@ -132,6 +132,8 @@ Response (200):
 - **`employee_id` without the "Create attendances" permission** returns 403 "You can only add attendance for yourself."
 - **A future date, or a time that overlaps another punch**, returns 422 with a message.
 
+**"Employee is punched In in previous date." (422, changed in 1.3):** returned when the entry overlaps a punch that is still open. Only a punch opened less than a day before the entry counts. An older open punch (a forgotten punch out) no longer blocks later dates. Ask the user to punch out first.
+
 ### 3.3 Employee picker (admin): `GET /attendance/employees?search=ali`
 
 This returns the employees the admin can add attendance for, up to 500. Users without "Create attendances" get 403.
