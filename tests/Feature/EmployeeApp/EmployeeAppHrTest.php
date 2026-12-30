@@ -80,6 +80,7 @@ class EmployeeAppHrTest extends BaseTestCase
             ->assertOk()
             ->assertJsonPath('status', true)
             ->assertJsonPath('data.punch_in.date', $today)
+            ->assertJsonPath('data.punch_in.day', Carbon::now('Asia/Dubai')->locale('en')->dayName)
             ->assertJsonPath('data.punch_in.timezone', 'Asia/Dubai');
 
         $this->getJson('/api/attendance/today?timeZone=Asia/Dubai')->assertOk()

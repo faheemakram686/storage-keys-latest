@@ -33,8 +33,10 @@ Please send `X-Timezone` on every call.
 **Time object.** Punch times are returned in this shape:
 
 ```json
-{ "date": "2026-12-29", "time": "09:02", "datetime": "2026-12-29T09:02:00+04:00", "timezone": "Asia/Dubai" }
+{ "date": "2026-12-29", "day": "Tuesday", "time": "09:02", "datetime": "2026-12-29T09:02:00+04:00", "timezone": "Asia/Dubai" }
 ```
+
+`day` is the weekday name in English, in the employee's time zone (new in 1.3). Show it with the date and time on the punch screen, for example "Tuesday, 29 Dec 2026, 09:02".
 
 **Errors.**
 
@@ -64,8 +66,8 @@ When the user does not have a permission, the endpoint returns 403, so you can u
   "status": true,
   "message": "...",
   "data": {
-    "punch_in":  { "date": "2026-12-29", "time": "09:02", "datetime": "...", "timezone": "Asia/Dubai" },
-    "punch_out": { "date": "2026-12-29", "time": "18:05", "datetime": "...", "timezone": "Asia/Dubai" }
+    "punch_in":  { "date": "2026-12-29", "day": "Tuesday", "time": "09:02", "datetime": "...", "timezone": "Asia/Dubai" },
+    "punch_out": { "date": "2026-12-29", "day": "Tuesday", "time": "18:05", "datetime": "...", "timezone": "Asia/Dubai" }
   }
 }
 ```
@@ -85,7 +87,7 @@ Use this for the home screen.
     "date": "2026-12-29",
     "timezone": "Asia/Dubai",
     "punched_in": true,
-    "punch_in": { "date": "2026-12-29", "time": "09:02", "datetime": "...", "timezone": "Asia/Dubai" },
+    "punch_in": { "date": "2026-12-29", "day": "Tuesday", "time": "09:02", "datetime": "...", "timezone": "Asia/Dubai" },
     "punches": [
       { "id": 501, "punch_in": { "...": "..." }, "punch_out": null }
     ]
@@ -121,8 +123,8 @@ Response (200):
   "data": {
     "employee_id": 12,
     "approval": "pending",
-    "punch_in":  { "date": "2026-12-25", "time": "09:00", "...": "..." },
-    "punch_out": { "date": "2026-12-25", "time": "18:00", "...": "..." }
+    "punch_in":  { "date": "2026-12-25", "day": "Friday", "time": "09:00", "...": "..." },
+    "punch_out": { "date": "2026-12-25", "day": "Friday", "time": "18:00", "...": "..." }
   }
 }
 ```
@@ -325,8 +327,8 @@ This feeds the Attendance Info and Employee Swipes screens. It returns one row f
         "weekday": "fri",
         "status": "present",
         "late": false,
-        "first_in": { "date": "2026-12-25", "time": "08:30", "...": "..." },
-        "last_out": { "date": "2026-12-25", "time": "17:30", "...": "..." },
+        "first_in": { "date": "2026-12-25", "day": "Friday", "time": "08:30", "...": "..." },
+        "last_out": { "date": "2026-12-25", "day": "Friday", "time": "17:30", "...": "..." },
         "worked_seconds": 32400,
         "worked": "09:00",
         "shift": { "start": "09:00", "end": "18:00" },

@@ -52,6 +52,7 @@ class EmployeeAppTime
 
         return [
             'date' => $local->toDateString(),
+            'day' => $local->locale('en')->dayName,
             'time' => $local->format('H:i'),
             'datetime' => $local->toIso8601String(),
             'timezone' => $zone,
