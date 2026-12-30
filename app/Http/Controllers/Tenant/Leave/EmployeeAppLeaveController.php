@@ -50,20 +50,33 @@ class EmployeeAppLeaveController extends Controller
         $withPending = $allowances->index($employee, false);
         [$yearStart, $yearEnd] = $this->leaveYear();
 
-        $types = collect($withPending['allowances'])->map(function ($userLeave) use ($approvedOnly) {
-            $allowance = round((float) $userLeave->amount, 2);
+        $canceled = $this->daysWithStatus($employee, [$yearStart, $yearEnd], 'status_canceled');
+        $rejected = $this->daysWithStatus($employee, [$yearStart, $yearEnd], 'status_rejected');
+
+        $types = collect($withPending['allowances'])->map(function ($userLeave) use ($approvedOnly, $canceled, $rejected) {
+            $leaveType = $userLeave->leaveType;
+            // As on the web: "allowance" is the leave type's yearly amount and
+            // "earned" what the employee has so far (it grows each month when
+            // monthly earning is on). Taken and pending come out of earned.
+            $earned = round((float) $userLeave->amount, 2);
+            $yearly = $leaveType ? round((float) $leaveType->amount, 2) : $earned;
             $taken = round((float) optional($approvedOnly->get($userLeave->id))->taken, 2);
             $takenOrPending = round((float) $userLeave->taken, 2);
             $pending = round(max(0, $takenOrPending - $taken), 2);
+            $monthly = $leaveType && (int) $leaveType->is_earning_enabled;
 
             return [
                 'leave_type_id' => (int) $userLeave->leave_type_id,
-                'name' => optional($userLeave->leaveType)->name,
-                'type' => optional($userLeave->leaveType)->type, // paid, unpaid or special
-                'allowance' => $allowance,
+                'name' => optional($leaveType)->name,
+                'type' => optional($leaveType)->type, // paid, unpaid or special
+                'allowance' => $yearly,
+                'earning_rate' => $monthly ? round($yearly / 12, 2) : null, // days per month
+                'earned' => $earned,
                 'taken' => $taken,
                 'pending' => $pending,
-                'available' => round($allowance - $takenOrPending, 2),
+                'canceled' => round((float) ($canceled[$userLeave->leave_type_id] ?? 0), 2),
+                'rejected' => round((float) ($rejected[$userLeave->leave_type_id] ?? 0), 2),
+                'available' => round($earned - $takenOrPending, 2),
                 'start_date' => $this->date($userLeave->start_date),
                 'end_date' => $this->date($userLeave->end_date),
             ];
@@ -244,6 +257,24 @@ class EmployeeAppLeaveController extends Controller
         }
 
         return User::query()->find($id) ?? $this->fail(404, 'Employee not found.');
+    }
+
+    /** leave_type_id => days of leave with this status (canceled, rejected) in the leave year */
+    private function daysWithStatus(User $employee, array $ranges, string $status): array
+    {
+        $canceledId = \App\Models\Core\Status::query()->where('type', 'leave')->where('name', $status)->value('id');
+        $leaves = Leave::query()
+            ->where('user_id', $employee->id)
+            ->where('status_id', $canceledId)
+            ->whereBetween(\Illuminate\Support\Facades\DB::raw('DATE(start_at)'), $ranges)
+            ->with(['user:id', 'user.departments:id', 'user.departments.holidays'])
+            ->get(['id', 'user_id', 'leave_type_id', 'status_id', 'start_at', 'end_at', 'duration_type']);
+
+        $service = resolve(\App\Services\Tenant\Leave\LeaveService::class);
+
+        return $leaves->groupBy('leave_type_id')
+            ->map(fn ($group) => $service->getTakenLeaveAmount($group, $ranges))
+            ->all();
     }
 
     private function filterStatus($query, ?string $status): void

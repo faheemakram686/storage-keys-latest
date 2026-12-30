@@ -146,7 +146,8 @@ class EmployeeAppHrTest extends BaseTestCase
 
         $type = collect($this->getJson('/api/leave/balances')->assertOk()->json('data.types'))
             ->firstWhere('leave_type_id', $this->leaveTypeId);
-        $this->assertEquals(10, $type['allowance']);
+        $this->assertEquals(DB::table('leave_types')->where('id', $this->leaveTypeId)->value('amount'), $type['allowance']);
+        $this->assertEquals(10, $type['earned']);
         $this->assertEquals(10, $type['available']);
 
         // Balances cover the current leave year, so the leave must fall inside it.
@@ -174,6 +175,13 @@ class EmployeeAppHrTest extends BaseTestCase
         $this->getJson('/api/leave/requests')->assertStatus(403);
 
         $this->postJson("/api/leave/{$applied['id']}/cancel")->assertOk()->assertJsonPath('data.status', 'canceled');
+
+        $type = collect($this->getJson('/api/leave/balances')->json('data.types'))->firstWhere('leave_type_id', $this->leaveTypeId);
+        $this->assertEquals(1, $type['canceled']);
+        $this->assertEquals(0, $type['rejected']);
+        $this->assertEquals(0, $type['pending']);
+        $this->assertEquals(10, $type['available']);
+        $this->assertEquals(10, $type['earned']);
     }
 
     /** @test */
@@ -308,6 +316,30 @@ class EmployeeAppHrTest extends BaseTestCase
             'leave_type_id' => $this->leaveTypeId, 'leave_duration' => 'single_day', 'date' => $day, 'note' => 'Too big',
             'attachments' => [\Illuminate\Http\UploadedFile::fake()->create('big.pdf', 11000, 'application/pdf')],
         ], ['Accept' => 'application/json'])->assertStatus(422);
+    }
+
+    /** @test */
+    public function a_rejected_leave_shows_in_the_balance_and_history()
+    {
+        $day = $this->futureWeekday(1);
+        if (substr($day, 0, 4) !== Carbon::now('Asia/Dubai')->format('Y')) {
+            $this->markTestSkipped('No working day left in this leave year.');
+        }
+        Sanctum::actingAs($this->employee);
+        $id = $this->postJson('/api/leave/apply', [
+            'leave_type_id' => $this->leaveTypeId, 'leave_duration' => 'single_day', 'date' => $day, 'note' => 'Trip',
+        ])->assertCreated()->json('data.id');
+
+        Sanctum::actingAs($this->admin);
+        $this->postJson("/api/leave/{$id}/status", ['status' => 'rejected', 'note' => 'Busy week'])
+            ->assertOk()->assertJsonPath('data.status', 'rejected');
+
+        Sanctum::actingAs($this->employee);
+        $type = collect($this->getJson('/api/leave/balances')->json('data.types'))->firstWhere('leave_type_id', $this->leaveTypeId);
+        $this->assertEquals(1, $type['rejected']);
+        $this->assertEquals(0, $type['pending']);
+        $this->assertEquals(10, $type['available']);
+        $this->getJson('/api/leave/history?status=rejected')->assertOk()->assertJsonPath('data.0.id', $id);
     }
 
     protected function tearDown(): void

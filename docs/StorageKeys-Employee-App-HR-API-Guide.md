@@ -1,6 +1,6 @@
 # StorageKeys Employee App: Attendance and Leave API
 
-Version 1.1, 29 December 2026
+Version 1.2, 30 December 2026
 
 This guide covers the attendance and leave features of the employee app:
 
@@ -153,7 +153,7 @@ The old endpoint still works, but only admins can now send it for another employ
 
 ### 4.1 Balances: `GET /leave/balances`
 
-This feeds the leave screen with Allowance, Taken and Available for each leave type. It covers the current leave year.
+This feeds the leave screen with the same numbers as the web panel's Leave Allowance page, one card per leave type. It covers the current leave year.
 
 ```json
 {
@@ -164,7 +164,8 @@ This feeds the leave screen with Allowance, Taken and Available for each leave t
     "types": [
       {
         "leave_type_id": 1, "name": "Annual Leave", "type": "paid",
-        "allowance": 30, "taken": 4, "pending": 1, "available": 25,
+        "allowance": 30, "earning_rate": 2.5, "earned": 27.5,
+        "taken": 4, "pending": 1, "canceled": 2, "rejected": 1, "available": 22.5,
         "start_date": "2026-01-01", "end_date": "2026-12-31"
       }
     ]
@@ -172,9 +173,13 @@ This feeds the leave screen with Allowance, Taken and Available for each leave t
 }
 ```
 
+- **`allowance`** is the leave type's yearly amount.
+- **`earning_rate`** is the days earned each month when the leave type earns monthly; otherwise it is `null`.
+- **`earned`** is what the employee has so far. Without monthly earning it equals `allowance`.
 - **`taken`** counts approved leave days.
 - **`pending`** counts days that are waiting for approval.
-- **`available`** is `allowance - taken - pending`.
+- **`canceled`** and **`rejected`** count days of canceled and rejected leave. They do not use up the balance. Open `GET /leave/history?status=canceled` or `?status=rejected` to list them.
+- **`available`** is `earned - taken - pending`, the same as "Availability" on the web.
 - **Admins** can add `?employee_id=12` to see another employee's balance. This needs "Assign leaves".
 
 Use `types` for the leave type picker in the apply form.
