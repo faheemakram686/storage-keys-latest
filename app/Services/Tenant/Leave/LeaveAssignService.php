@@ -394,6 +394,13 @@ class LeaveAssignService extends TenantService
     public function hasApproval(): bool
     {
         if (auth()->user()->isAppAdmin()) {
+            // An admin's own leave goes to their manager when they have one
+            // (their department's manager, or the parent department's when
+            // they manage their own). With nobody above them it is approved.
+            if ((int) $this->model->id === (int) auth()->id() && \App\Support\LeaveCc::approverFor($this->model)) {
+                return false;
+            }
+
             return true;
         }
 
@@ -565,7 +572,10 @@ class LeaveAssignService extends TenantService
 
         if ($statusName === 'status_pending' && !$this->needToAddReview) {
             // No manager on the department: still notify the other audiences.
-            $user = optional(optional($this->model->department)->manager)->id ?? $user;
+            // The department's manager, or the parent department's manager
+            // when the employee manages their own department.
+            $user = \App\Support\LeaveCc::approverFor($this->model)
+                ?? optional(optional($this->model->department)->manager)->id ?? $user;
         }
 
         if ($this->needToAddReview) {
@@ -576,7 +586,12 @@ class LeaveAssignService extends TenantService
             $user = array_merge($this->getLeaveNotificationAudiences(), [$user]);
         }
 
-        return $this->notify($event, $user);
+        $this->notify($event, $user);
+
+        // People copied on this department's leave (Admin settings → Leave CC).
+        \App\Support\LeaveCc::notify($event, $this->leave, $this->model);
+
+        return $this;
     }
 
     public function getLeaveNotificationAudiences(): array

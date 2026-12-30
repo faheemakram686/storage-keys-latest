@@ -1,6 +1,6 @@
 # StorageKeys Employee App: Attendance and Leave API
 
-Version 1.2, 30 December 2026
+Version 1.3, 30 December 2026
 
 This guide covers the attendance and leave features of the employee app:
 
@@ -255,6 +255,16 @@ The employee cancels their own leave. The response has the updated leave, with `
 
 - `status` is `approved`, `rejected` or `canceled`. `note` is optional.
 - The response has the updated leave.
+
+**Who approves (new in 1.3):**
+
+- An employee's leave goes to their department's manager.
+- A manager's own leave goes to the manager of the department above.
+- An admin's own leave also waits for that manager now (`status` is `pending`). It is approved at once only when nobody else manages the admin's department or the one above it.
+- Nobody can approve or reject their own leave. The server returns 422 if they try, so hide those buttons on the user's own leave. Cancelling your own leave still works.
+- Managers can now approve and reject from the app too. Before 1.3 only admins could, because the app did not load the manager's permissions.
+
+**CC (new in 1.3):** the admin chooses, per department, who is copied on its leave (web panel, Settings → Leave CC). Those people get the same notification as the approver when someone applies, and again when the leave is approved, rejected or canceled. Nothing changes in the API.
 
 ### 4.6 The leave object
 

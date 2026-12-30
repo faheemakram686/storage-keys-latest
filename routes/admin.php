@@ -141,6 +141,10 @@ require __DIR__.'/auth.php';
     Route::post('app-images', [Backend\AppImageController::class, 'store'])->middleware('can:view_warehouse')->name('app-images.store');
     Route::post('app-images/remove', [Backend\AppImageController::class, 'destroy'])->middleware('can:view_warehouse')->name('app-images.destroy');
 
+    // Who is copied on each department's leave (employee app and HR panel)
+    Route::get('leave-cc', [Backend\LeaveCcController::class, 'index'])->middleware('can:update_leave_settings')->name('leave-cc.index');
+    Route::post('leave-cc', [Backend\LeaveCcController::class, 'store'])->middleware('can:update_leave_settings')->name('leave-cc.store');
+
     //storage-unit-leve routes
     Route::any('storage-unit-level', [StorageUnitLevelController::class,'index'])->name('storage-unit-level.index');
     Route::any('save-storage-level', [StorageUnitLevelController::class,'saveStorageLevel']);

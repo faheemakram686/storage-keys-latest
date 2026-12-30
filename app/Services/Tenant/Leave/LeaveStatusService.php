@@ -94,7 +94,10 @@ class LeaveStatusService extends LeaveService
 
     public function validationConditions($allowStatuses): bool
     {
-        $conditionOne = $this->leave->user_id != auth()->id() || auth()->user()->isAppAdmin();
+        // Nobody approves or rejects their own leave, admins included; an
+        // admin may still cancel their own approved leave.
+        $conditionOne = $this->leave->user_id != auth()->id()
+            || (auth()->user()->isAppAdmin() && $this->statusName == 'canceled');
 
         $conditionTwo = $this->leave->status->name == 'status_approved' && $this->statusName == 'canceled';
 
@@ -262,7 +265,14 @@ class LeaveStatusService extends LeaveService
             $event = $events['status_bypassed'];
         }
 
-        return $this->notify($event, $user);
+        $this->notify($event, $user);
+
+        // The final decision also goes to the people copied on this department's leave.
+        if ($event !== 'leave_bypassed') {
+            \App\Support\LeaveCc::notify($event, $leave, $this->model);
+        }
+
+        return $this;
     }
 
     public function notify($event, $users = []): self

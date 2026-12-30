@@ -10,6 +10,9 @@ use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Laravel\Sanctum\Sanctum;
+use App\Notifications\Tenant\LeaveNotification;
+use App\Support\LeaveCc;
+use Illuminate\Support\Facades\Notification;
 use Tests\CreatesApplication;
 
 /**
@@ -340,6 +343,98 @@ class EmployeeAppHrTest extends BaseTestCase
         $this->assertEquals(0, $type['pending']);
         $this->assertEquals(10, $type['available']);
         $this->getJson('/api/leave/history?status=rejected')->assertOk()->assertJsonPath('data.0.id', $id);
+    }
+
+    /** @test */
+    public function an_admins_own_leave_waits_for_their_manager_and_cc_is_notified()
+    {
+        Notification::fake();
+        $managerRole = DB::table('roles')->where('name', 'Manager')->value('id');
+        $khulfan = $this->makeEmployee('khu', $managerRole);
+        $management = $this->makeDepartment('Management', $khulfan->id);
+        $this->moveTo($this->admin, $management);
+        $this->moveTo($this->colleague, $management);
+        LeaveCc::save([$management => [$this->admin->id, $this->colleague->id]]);
+        $this->giveLeave($this->admin);
+
+        // The admin applies: pending, not approved at once.
+        Sanctum::actingAs($this->admin);
+        $id = $this->postJson('/api/leave/apply', [
+            'leave_type_id' => $this->leaveTypeId, 'leave_duration' => 'single_day',
+            'date' => $this->futureWeekday(10), 'note' => 'Family',
+        ])->assertCreated()->assertJsonPath('data.status', 'pending')->json('data.id');
+
+        // Khulfan is asked, the colleague is copied, the admin is not copied on their own leave.
+        Notification::assertSentTo($khulfan, LeaveNotification::class);
+        Notification::assertSentTo($this->colleague, LeaveNotification::class);
+        Notification::assertNotSentTo($this->admin, LeaveNotification::class);
+
+        // The admin cannot approve their own leave.
+        $this->postJson("/api/leave/{$id}/status", ['status' => 'approved', 'note' => 'mine'])->assertStatus(422);
+        $this->assertSame('pending', $this->statusOf($id));
+
+        // Khulfan approves it, and the colleague is copied on the decision.
+        Notification::fake();
+        Sanctum::actingAs($khulfan);
+        $this->postJson("/api/leave/{$id}/status", ["status" => "approved", "note" => "Enjoy"])
+            ->assertOk()->assertJsonPath('data.status', 'approved');
+        Notification::assertSentTo($this->colleague, LeaveNotification::class);
+    }
+
+    /** @test */
+    public function an_admin_with_nobody_above_is_still_approved_at_once()
+    {
+        $solo = $this->makeDepartment('Owners', $this->admin->id);
+        $this->moveTo($this->admin, $solo);
+        $this->giveLeave($this->admin);
+
+        Sanctum::actingAs($this->admin);
+        $this->postJson('/api/leave/apply', [
+            'leave_type_id' => $this->leaveTypeId, 'leave_duration' => 'single_day',
+            'date' => $this->futureWeekday(11), 'note' => 'Day off',
+        ])->assertCreated()->assertJsonPath('data.status', 'approved');
+    }
+
+    /** @test */
+    public function the_cc_page_saves_who_is_copied()
+    {
+        $this->withoutMiddleware(\App\Http\Middleware\VerifyCsrfToken::class);
+        $sales = $this->makeDepartment('Sales', $this->employee->id);
+        $this->actingAs($this->admin)->get('/admin/leave-cc')->assertOk()->assertSee('Sales');
+        $this->actingAs($this->admin)->post('/admin/leave-cc', ['cc' => [$sales => [$this->colleague->id]]])
+            ->assertRedirect('/admin/leave-cc');
+        $this->assertSame([$this->colleague->id], LeaveCc::all()[$sales]);
+        $this->assertSame([], LeaveCc::forEmployee($this->colleague->id));
+    }
+
+    private function makeDepartment(string $name, ?int $managerId, ?int $parentId = null): int
+    {
+        $main = DB::table('departments')->orderBy('id')->first();
+
+        return (int) DB::table('departments')->insertGetId([
+            'name' => $name . ' ' . uniqid(), 'tenant_id' => $main->tenant_id, 'status_id' => $main->status_id,
+            'manager_id' => $managerId, 'department_id' => $parentId, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    private function moveTo(User $user, int $departmentId): void
+    {
+        DB::table('department_user')->where('user_id', $user->id)->whereNull('end_date')->update(['end_date' => now()->subDay()]);
+        DB::table('department_user')->insert(['user_id' => $user->id, 'department_id' => $departmentId, 'start_date' => now()->subDay()]);
+    }
+
+    private function giveLeave(User $user): void
+    {
+        DB::table('user_leaves')->insert([
+            'user_id' => $user->id, 'leave_type_id' => $this->leaveTypeId, 'amount' => 10,
+            'start_date' => now()->startOfYear(), 'end_date' => now()->endOfYear(), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    private function statusOf(int $leaveId): string
+    {
+        return (string) DB::table('leaves')->join('statuses', 'statuses.id', '=', 'leaves.status_id')
+            ->where('leaves.id', $leaveId)->value('statuses.name') === 'status_pending' ? 'pending' : 'other';
     }
 
     protected function tearDown(): void

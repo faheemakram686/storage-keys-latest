@@ -326,6 +326,12 @@
                                             <span class="nk-menu-text">Contract Templates</span></a>
                                     </li>
                                         @endif
+                                        @if($role->hasPermission('update_leave_settings'))
+                                    <li class="nk-menu-item">
+                                        <a href="{{ route('leave-cc.index') }}" class="nk-menu-link" data-original-title="" title="">
+                                            <span class="nk-menu-text">Leave CC</span></a>
+                                    </li>
+                                        @endif
                                         @if($role->hasPermission('view_require_document'))
                                     <li class="nk-menu-item">
                                         <a href=" {{ route('require_document.index') }}" class="nk-menu-link" data-original-title="" title="">

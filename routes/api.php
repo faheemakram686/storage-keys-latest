@@ -158,7 +158,7 @@ Route::middleware(['auth:sanctum', 'token.type:employee'])->group(function () {
 
     // Employee app v2: attendance with dates, past-date and on-behalf
     // attendance, and leave (balances, apply, history, cancel, approvals).
-    Route::middleware('check_behavior')->group(function () {
+    Route::middleware(['authorize', 'check_behavior'])->group(function () {
         Route::get('/attendance/today', [\App\Http\Controllers\Tenant\Employee\EmployeeAppAttendanceController::class, 'today']);
         Route::post('/attendance/manual', [\App\Http\Controllers\Tenant\Employee\EmployeeAppAttendanceController::class, 'manual'])
             ->middleware('throttle:20,1');
