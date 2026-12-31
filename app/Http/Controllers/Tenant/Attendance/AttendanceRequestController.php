@@ -50,20 +50,23 @@ class AttendanceRequestController extends Controller
     {
         try {
             $attendanceStatuses = resolve(StatusRepository::class)
-                ->attendance('status_pending', 'status_approve', 'status_reject');
+                ->attendance('status_pending', 'status_approve', 'status_reject', 'status_cancel');
 
             $pendingId = array_search('status_pending', $attendanceStatuses, true);
             $approveId = array_search('status_approve', $attendanceStatuses, true);
             $rejectId = array_search('status_reject', $attendanceStatuses, true);
+            $cancelId = array_search('status_cancel', $attendanceStatuses, true);
 
-            // Mobile: rejected=true → only rejected; otherwise show pending + approved + rejected
-            // (admins often auto-approve their own request, so "pending only" looked empty).
-            $rejectedOnly = $request->boolean('rejected')
-                || (string) $request->query('rejected') === 'true';
+            // Mobile: rejected=true → only rejected; cancelled=true → only cancelled;
+            // otherwise every request: pending + approved + rejected + cancelled.
+            $rejectedOnly = $request->boolean('rejected');
+            $cancelledOnly = $request->boolean('cancelled');
 
-            $detailStatusIds = $rejectedOnly
-                ? array_values(array_filter([$rejectId]))
-                : array_values(array_filter([$pendingId, $approveId, $rejectId]));
+            $detailStatusIds = array_values(array_filter(match (true) {
+                $rejectedOnly => [$rejectId],
+                $cancelledOnly => [$cancelId],
+                default => [$pendingId, $approveId, $rejectId, $cancelId],
+            }));
 
             $userId = (int) auth()->id();
 

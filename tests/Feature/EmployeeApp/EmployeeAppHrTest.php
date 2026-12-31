@@ -146,6 +146,33 @@ class EmployeeAppHrTest extends BaseTestCase
     }
 
     /** @test */
+    public function the_requests_list_also_shows_cancelled_requests()
+    {
+        Sanctum::actingAs($this->admin);
+        $this->postJson('/api/attendance/manual?timeZone=Asia/Dubai', [
+            'employee_id' => $this->employee->id, 'date' => $this->pastWeekday(2), 'in_time' => '08:30', 'out_time' => '17:30', 'note' => 'x',
+        ])->assertOk();
+        $this->postJson('/api/attendance/manual?timeZone=Asia/Dubai', [
+            'employee_id' => $this->employee->id, 'date' => $this->pastWeekday(3), 'in_time' => '08:30', 'out_time' => '17:30', 'note' => 'y',
+        ])->assertOk();
+
+        // Cancel the first one.
+        $cancel = DB::table('statuses')->where('type', 'attendance')->where('name', 'status_cancel')->value('id');
+        $detailId = DB::table('attendance_details as d')->join('attendances as a', 'a.id', '=', 'd.attendance_id')
+            ->where('a.user_id', $this->employee->id)->where('a.in_date', $this->pastWeekday(2))->value('d.id');
+        DB::table('attendance_details')->where('id', $detailId)->update(['status_id' => $cancel]);
+
+        Sanctum::actingAs($this->employee);
+        $names = fn ($json) => collect($json['data'])->pluck('details')->flatten(1)->pluck('status.name')->sort()->values()->all();
+
+        $all = $this->getJson('/api/getAttendanceRequests')->assertOk()->json();
+        $this->assertSame(['status_approve', 'status_cancel'], $names($all));
+
+        $this->assertSame(['status_cancel'], $names($this->getJson('/api/getAttendanceRequests?cancelled=true')->assertOk()->json()));
+        $this->getJson('/api/getAttendanceRequests?rejected=true')->assertOk()->assertJsonPath('count', 0);
+    }
+
+    /** @test */
     public function an_employee_sees_balances_applies_and_cancels_leave()
     {
         Sanctum::actingAs($this->employee);
