@@ -17,6 +17,7 @@ class WorkLocationController extends Controller
     {
         return view('backend.work-locations.index', [
             'sites' => WorkLocation::all(),
+            'maxOpen' => \App\Support\AutoPunchOut::maxOpen(),
             'departments' => Department::query()->orderBy('name')->get(['id', 'name']),
         ]);
     }
@@ -32,7 +33,13 @@ class WorkLocationController extends Controller
             'sites.*.grace_minutes' => 'nullable|integer|min:0|max:120',
             'sites.*.department_ids' => 'nullable|array',
             'sites.*.department_ids.*' => 'integer|exists:departments,id',
+            'max_open_hours' => 'nullable|integer|min:4|max:72',
         ]);
+
+        \App\Support\AutoPunchOut::saveMaxOpen(
+            $request->boolean('max_open_enabled'),
+            (int) $request->input('max_open_hours', \App\Support\AutoPunchOut::DEFAULT_MAX_OPEN_HOURS)
+        );
 
         $sites = collect($request->input('sites', []))
             ->reject(fn ($site) => !empty($site['remove']) || trim((string) ($site['name'] ?? '')) === '')

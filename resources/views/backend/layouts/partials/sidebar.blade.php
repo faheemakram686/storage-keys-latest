@@ -331,6 +331,10 @@
                                         <a href="{{ route('work-locations.index') }}" class="nk-menu-link" data-original-title="" title="">
                                             <span class="nk-menu-text">Work locations</span></a>
                                     </li>
+                                    <li class="nk-menu-item">
+                                        <a href="{{ route('auto-punch-outs.index') }}" class="nk-menu-link" data-original-title="" title="">
+                                            <span class="nk-menu-text">Auto punch-outs</span></a>
+                                    </li>
                                         @endif
                                         @if($role->hasPermission('update_leave_settings'))
                                     <li class="nk-menu-item">

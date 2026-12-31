@@ -13,6 +13,7 @@ use Laravel\Sanctum\Sanctum;
 use App\Notifications\Tenant\LeaveNotification;
 use App\Support\LeaveCc;
 use App\Support\WorkLocation;
+use App\Support\AutoPunchOut;
 use Illuminate\Support\Facades\Notification;
 use Tests\CreatesApplication;
 
@@ -192,6 +193,10 @@ class EmployeeAppHrTest extends BaseTestCase
     /** @test */
     public function an_admin_applies_on_behalf_and_approves_requests()
     {
+        // Balances cover the current leave year, so the leave must fall inside it.
+        if (substr($this->futureWeekday(9), 0, 4) !== Carbon::now('Asia/Dubai')->format('Y')) {
+            $this->markTestSkipped('No working day left in this leave year.');
+        }
         // The employee asks for two days.
         Sanctum::actingAs($this->employee);
         $request = $this->postJson('/api/leave/apply', [
@@ -382,7 +387,22 @@ class EmployeeAppHrTest extends BaseTestCase
         $r->assertJsonPath('message', 'Employee is punched In in previous date.');
     }
 
-    private function openPunch(User $user, Carbon $in): void
+    private function headOffice(): void
+    {
+        WorkLocation::save([['name' => 'Head Office', 'latitude' => 25.2048, 'longitude' => 55.2708, 'radius_m' => 200, 'grace_minutes' => 10, 'enabled' => true]]);
+    }
+
+    private function event(array $body)
+    {
+        return $this->postJson('/api/attendance/location-event?timeZone=Asia/Dubai', $body)->assertOk();
+    }
+
+    private function ago(int $minutes): string
+    {
+        return Carbon::now('Asia/Dubai')->subMinutes($minutes)->format('Y-m-d H:i:s');
+    }
+
+    private function openPunch(User $user, Carbon $in): int
     {
         $approved = DB::table('statuses')->where('type', 'attendance')->where('name', 'status_approve')->value('id');
         $attendanceId = DB::table('attendances')->insertGetId([
@@ -391,71 +411,154 @@ class EmployeeAppHrTest extends BaseTestCase
             'working_shift_id' => DB::table('working_shifts')->value('id'),
             'created_at' => now(), 'updated_at' => now(),
         ]);
-        DB::table('attendance_details')->insert([
+        return (int) DB::table('attendance_details')->insertGetId([
             'attendance_id' => $attendanceId, 'in_time' => $in->format('Y-m-d H:i:s'), 'out_time' => null,
             'status_id' => $approved, 'created_at' => now(), 'updated_at' => now(),
         ]);
     }
 
     /** @test */
-    public function the_employee_is_punched_out_after_leaving_the_work_location_for_the_grace_time()
+    public function position_readings_punch_out_after_the_grace_time()
     {
-        // Head Office in Dubai, 200 m radius, 10 minutes grace, for everyone.
-        WorkLocation::save([['name' => 'Head Office', 'latitude' => 25.2048, 'longitude' => 55.2708, 'radius_m' => 200, 'grace_minutes' => 10, 'enabled' => true]]);
+        $this->headOffice();
         $this->openPunch($this->employee, Carbon::now('UTC')->subHours(3));
         Sanctum::actingAs($this->employee);
-        $at = fn (int $minutesAgo) => Carbon::now('Asia/Dubai')->subMinutes($minutesAgo)->format('Y-m-d H:i:s');
         $away = ['latitude' => 25.2148, 'longitude' => 55.2708, 'accuracy_m' => 15]; // about 1.1 km north
 
         $this->getJson('/api/attendance/work-location?timeZone=Asia/Dubai')->assertOk()
             ->assertJsonPath('data.enabled', true)->assertJsonPath('data.name', 'Head Office')->assertJsonPath('data.radius_m', 200);
 
-        // Inside: nothing happens.
-        $this->postJson('/api/attendance/location-event?timeZone=Asia/Dubai', ['latitude' => 25.2049, 'longitude' => 55.2709, 'accuracy_m' => 10, 'captured_at' => $at(70)])
-            ->assertOk()->assertJsonPath('data.auto_punched_out', false)->assertJsonPath('data.reason', 'inside');
+        $this->event(['latitude' => 25.2049, 'longitude' => 55.2709, 'accuracy_m' => 10, 'captured_at' => $this->ago(5)])
+            ->assertJsonPath('data.auto_punched_out', false)->assertJsonPath('data.reason', 'inside');
+        $this->event(['accuracy_m' => 500, 'captured_at' => $this->ago(4)] + $away)->assertJsonPath('data.reason', 'low_accuracy');
+        $this->event(['captured_at' => $this->ago(3)] + $away)
+            ->assertJsonPath('data.reason', 'outside_waiting')->assertJsonPath('data.pending_exit', true);
 
-        // A poor GPS fix outside is ignored.
-        $this->postJson('/api/attendance/location-event?timeZone=Asia/Dubai', ['accuracy_m' => 500, 'captured_at' => $at(65)] + $away)
-            ->assertOk()->assertJsonPath('data.reason', 'low_accuracy');
-
-        // First reading outside: waits for the grace time.
-        $this->postJson('/api/attendance/location-event?timeZone=Asia/Dubai', ['captured_at' => $at(60)] + $away)
-            ->assertOk()->assertJsonPath('data.auto_punched_out', false)->assertJsonPath('data.reason', 'outside_waiting');
-
-        // Still outside 12 minutes later: punched out at the first reading outside.
-        $this->postJson('/api/attendance/location-event?timeZone=Asia/Dubai', ['captured_at' => $at(48)] + $away)
-            ->assertOk()
+        // Still outside after the grace time: the next reading closes the punch at the time they left.
+        Carbon::setTestNow(Carbon::now()->addMinutes(9));
+        $this->event(['captured_at' => $this->ago(1)] + $away)
             ->assertJsonPath('data.auto_punched_out', true)
             ->assertJsonPath('data.reason', 'left_work_location')
-            ->assertJsonPath('data.punch_out.time', Carbon::now('Asia/Dubai')->subMinutes(60)->format('H:i'));
+            ->assertJsonPath('data.punch_out.time', Carbon::now('Asia/Dubai')->subMinutes(12)->format('H:i'));
 
-        $today = $this->getJson('/api/attendance/today?timeZone=Asia/Dubai')->assertOk()->assertJsonPath('data.punched_in', false)->json('data.punches');
-        $this->assertTrue(collect($today)->contains(fn ($p) => $p['auto_punched_out'] && $p['reason'] === 'left_work_location'));
+        $punch = collect($this->getJson('/api/attendance/today?timeZone=Asia/Dubai')->assertJsonPath('data.punched_in', false)->json('data.punches'))->last();
+        $this->assertTrue($punch['auto_punched_out']);
+        $this->assertSame('left_work_location', $punch['reason']);
+        $this->assertTrue($punch['needs_review']);
 
-        // Once out, later events do nothing.
-        $this->postJson('/api/attendance/location-event?timeZone=Asia/Dubai', ['captured_at' => $at(30)] + $away)
-            ->assertOk()->assertJsonPath('data.reason', 'not_punched_in');
+        $this->event(['captured_at' => $this->ago(0)] + $away)->assertJsonPath('data.reason', 'not_punched_in');
     }
 
     /** @test */
-    public function coming_back_inside_restarts_the_grace_time_and_a_site_that_is_off_does_nothing()
+    public function one_geofence_exit_with_the_app_closed_is_finished_by_the_job()
     {
-        WorkLocation::save([['name' => 'Warehouse', 'latitude' => 25.2048, 'longitude' => 55.2708, 'radius_m' => 200, 'grace_minutes' => 10, 'enabled' => true]]);
-        $this->openPunch($this->employee, Carbon::now('UTC')->subHours(3));
+        $this->headOffice();
+        $punchId = $this->openPunch($this->employee, Carbon::now('UTC')->subHours(3));
         Sanctum::actingAs($this->employee);
-        $at = fn (int $minutesAgo) => Carbon::now('Asia/Dubai')->subMinutes($minutesAgo)->format('Y-m-d H:i:s');
-        $away = ['latitude' => 25.2148, 'longitude' => 55.2708];
-        $home = ['latitude' => 25.2048, 'longitude' => 55.2708];
 
-        $this->postJson('/api/attendance/location-event?timeZone=Asia/Dubai', ['captured_at' => $at(40)] + $away)->assertJsonPath('data.reason', 'outside_waiting');
-        $this->postJson('/api/attendance/location-event?timeZone=Asia/Dubai', ['captured_at' => $at(35)] + $home)->assertJsonPath('data.reason', 'inside');
-        $this->postJson('/api/attendance/location-event?timeZone=Asia/Dubai', ['captured_at' => $at(30)] + $away)->assertJsonPath('data.reason', 'outside_waiting');
-        $this->postJson('/api/attendance/location-event?timeZone=Asia/Dubai', ['captured_at' => $at(25)] + $away)->assertJsonPath('data.auto_punched_out', false);
+        // The phone reports leaving, without a position.
+        $exit = ['event' => 'exit', 'source' => 'geofence', 'captured_at' => $this->ago(2)];
+        $first = $this->event($exit)->assertJsonPath('data.reason', 'outside_waiting')->json('data');
+        // The same callback again: the same answer.
+        $this->assertSame($first, $this->event($exit)->json('data'));
+
+        // Before the grace time: nothing.
+        AutoPunchOut::run();
+        $this->assertNull(DB::table('attendance_details')->where('id', $punchId)->value('out_time'));
+
+        // After it: the job closes the punch at the exit time.
+        AutoPunchOut::run(Carbon::now('UTC')->addMinutes(9));
+        $row = DB::table('attendance_details')->where('id', $punchId)->first();
+        $this->assertSame(Carbon::now('UTC')->subMinutes(2)->format('Y-m-d H:i'), substr($row->out_time, 0, 16));
+        $this->assertNull($row->first_outside_at);
+        $this->assertStringContainsString('"reason":"left_work_location"', $row->out_ip_data);
+        $this->assertDatabaseHas('comments', ['commentable_id' => $punchId, 'type' => 'out-note', 'comment' => 'Auto punched out: left work location (Head Office)']);
+
+        // A repeat of the exit after the punch is closed still gets the earlier answer.
+        $this->assertSame($first, $this->event($exit)->json('data'));
+    }
+
+    /** @test */
+    public function coming_back_cancels_the_exit_and_a_wrong_exit_is_ignored()
+    {
+        $this->headOffice();
+        $punchId = $this->openPunch($this->employee, Carbon::now('UTC')->subHours(3));
+        Sanctum::actingAs($this->employee);
+
+        $this->event(['event' => 'exit', 'captured_at' => $this->ago(6)])->assertJsonPath('data.reason', 'outside_waiting');
+        $this->event(['event' => 'enter', 'captured_at' => $this->ago(4)])->assertJsonPath('data.reason', 'inside');
+        // A late copy of the exit, from before they came back, changes nothing.
+        $this->event(['event' => 'exit', 'captured_at' => $this->ago(5)])->assertJsonPath('data.reason', 'inside');
+        AutoPunchOut::run(Carbon::now('UTC')->addMinutes(30));
+        $this->assertNull(DB::table('attendance_details')->where('id', $punchId)->value('out_time'));
+
+        // An exit whose own position is clearly inside the radius is ignored.
+        $this->event(['event' => 'exit', 'latitude' => 25.2048, 'longitude' => 55.2708, 'accuracy_m' => 20, 'captured_at' => $this->ago(1)])
+            ->assertJsonPath('data.reason', 'exit_inside_radius');
+        $this->assertNull(DB::table('attendance_details')->where('id', $punchId)->value('first_outside_at'));
 
         // The admin switches the site off: events are ignored.
-        WorkLocation::save([['id' => 1, 'name' => 'Warehouse', 'latitude' => 25.2048, 'longitude' => 55.2708, 'radius_m' => 200, 'grace_minutes' => 10, 'enabled' => false]]);
-        $this->postJson('/api/attendance/location-event?timeZone=Asia/Dubai', ['captured_at' => $at(5)] + $away)->assertJsonPath('data.reason', 'no_work_location');
-        $this->getJson('/api/attendance/today?timeZone=Asia/Dubai')->assertJsonPath('data.punched_in', true);
+        WorkLocation::save([['id' => 1, 'name' => 'Head Office', 'latitude' => 25.2048, 'longitude' => 55.2708, 'radius_m' => 200, 'grace_minutes' => 10, 'enabled' => false]]);
+        $this->event(['event' => 'exit', 'captured_at' => $this->ago(0)])->assertJsonPath('data.reason', 'no_work_location');
+    }
+
+    /** @test */
+    public function a_late_exit_closes_at_once_and_a_very_old_one_is_ignored()
+    {
+        $this->headOffice();
+        $punchId = $this->openPunch($this->employee, Carbon::now('UTC')->subHours(3));
+        Sanctum::actingAs($this->employee);
+
+        // The phone had no internet: the exit from 2 hours ago arrives now.
+        $this->event(['event' => 'exit', 'captured_at' => $this->ago(120)])
+            ->assertJsonPath('data.auto_punched_out', true)
+            ->assertJsonPath('data.punch_out.time', Carbon::now('Asia/Dubai')->subMinutes(120)->format('H:i'));
+
+        // More than 48 hours old: ignored.
+        $this->openPunch($this->colleague, Carbon::now('UTC')->subHours(60));
+        Sanctum::actingAs($this->colleague);
+        $this->event(['event' => 'exit', 'captured_at' => $this->ago(50 * 60)])->assertJsonPath('data.reason', 'too_old');
+        $this->assertNotNull($punchId);
+    }
+
+    /** @test */
+    public function a_manual_punch_out_ends_a_pending_exit()
+    {
+        $this->headOffice();
+        $punchId = $this->openPunch($this->employee, Carbon::now('UTC')->subHours(3));
+        Sanctum::actingAs($this->employee);
+
+        $this->event(['event' => 'exit', 'captured_at' => $this->ago(1)])->assertJsonPath('data.reason', 'outside_waiting');
+        $this->postJson('/api/punch-Out?timeZone=Asia/Dubai', ['note' => 'Going home'])->assertOk();
+
+        $row = DB::table('attendance_details')->where('id', $punchId)->first();
+        $this->assertNull($row->first_outside_at);
+        $this->assertStringNotContainsString('auto_punched_out', (string) $row->out_ip_data);
+    }
+
+    /** @test */
+    public function the_max_open_hours_safety_net_is_off_until_the_admin_turns_it_on()
+    {
+        $punchId = $this->openPunch($this->employee, Carbon::now('UTC')->subHours(20));
+
+        AutoPunchOut::run();
+        $this->assertNull(DB::table('attendance_details')->where('id', $punchId)->value('out_time'));
+
+        // Today's screen tells the app the punch is from an earlier day.
+        Sanctum::actingAs($this->employee);
+        $this->getJson('/api/attendance/today?timeZone=Asia/Dubai')->assertJsonPath('data.open_punch_from_earlier_day.id', $punchId);
+
+        AutoPunchOut::saveMaxOpen(true, 16);
+        AutoPunchOut::run();
+        $row = DB::table('attendance_details')->where('id', $punchId)->first();
+        $this->assertSame(Carbon::now('UTC')->subHours(4)->format('Y-m-d H:i'), substr($row->out_time, 0, 16));
+        $this->assertStringContainsString('"reason":"max_open_hours"', $row->out_ip_data);
+
+        // It waits for review in the admin, and can be marked reviewed.
+        $this->withoutMiddleware(\App\Http\Middleware\VerifyCsrfToken::class);
+        $this->actingAs($this->admin, 'web')->get('/admin/auto-punch-outs')->assertOk()->assertSee('Open too long')->assertSee('Emp Tester');
+        $this->actingAs($this->admin, 'web')->post("/admin/auto-punch-outs/{$punchId}/review")->assertRedirect();
+        $this->assertNotNull(DB::table('attendance_details')->where('id', $punchId)->value('auto_reviewed_at'));
     }
 
     /** @test */
@@ -570,6 +673,7 @@ class EmployeeAppHrTest extends BaseTestCase
 
     protected function tearDown(): void
     {
+        Carbon::setTestNow();
         putenv('APP_RUNNING_IN_CONSOLE');
         unset($_ENV['APP_RUNNING_IN_CONSOLE'], $_SERVER['APP_RUNNING_IN_CONSOLE']);
         parent::tearDown();

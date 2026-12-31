@@ -148,6 +148,8 @@ require __DIR__.'/auth.php';
     // Sites for the employee app's automatic punch-out
     Route::get('work-locations', [Backend\WorkLocationController::class, 'index'])->middleware('can:update_attendance_settings')->name('work-locations.index');
     Route::post('work-locations', [Backend\WorkLocationController::class, 'store'])->middleware('can:update_attendance_settings')->name('work-locations.store');
+    Route::get('auto-punch-outs', [Backend\AutoPunchOutReviewController::class, 'index'])->middleware('can:update_attendance_settings')->name('auto-punch-outs.index');
+    Route::post('auto-punch-outs/{id}/review', [Backend\AutoPunchOutReviewController::class, 'review'])->whereNumber('id')->middleware('can:update_attendance_settings')->name('auto-punch-outs.review');
 
     //storage-unit-leve routes
     Route::any('storage-unit-level', [StorageUnitLevelController::class,'index'])->name('storage-unit-level.index');

@@ -13,6 +13,7 @@ class AttendanceDetails extends TenantModel
 
     protected $fillable = [
         'in_time', 'out_time', 'attendance_id', 'status_id', 'review_by','added_by', 'attendance_details_id', 'in_ip_data', 'out_ip_data',
+        'first_outside_at', 'location_state', 'auto_reviewed_at',
     ];
 
     public static function getUnPunchedOut($user_id)

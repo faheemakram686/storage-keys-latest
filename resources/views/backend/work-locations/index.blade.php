@@ -75,6 +75,25 @@
                     </div>
                 </div>
             @endforeach
+            <div class="card card-preview mb-3">
+                <div class="card-inner">
+                    <h6 class="title mb-2">Safety net: punches left open too long</h6>
+                    <p class="text-soft small">Some phones never report (switched off, app force-stopped). When this is on, any punch still open after this many hours is closed at punch in + these hours, for everyone. There is no shift-end rule, so overtime is never cut short by a site. Every punch closed this way waits in <a href="{{ route('auto-punch-outs.index') }}">Auto punch-outs</a> for a manager to check the time.</p>
+                    <div class="row g-3 align-items-end">
+                        <div class="col-md-3">
+                            <label class="form-label">Maximum open hours</label>
+                            <input type="number" min="4" max="72" name="max_open_hours" value="{{ old('max_open_hours', $maxOpen['hours']) }}" class="form-control">
+                        </div>
+                        <div class="col-md-9">
+                            <div class="custom-control custom-switch">
+                                <input type="checkbox" class="custom-control-input" id="max-open-on" name="max_open_enabled" value="1" @checked($maxOpen['enabled'])>
+                                <label class="custom-control-label" for="max-open-on">Close punches open longer than this</label>
+                            </div>
+                            <div class="text-soft small mt-1">Turning this on also closes punches already open longer than this, at punch in + these hours. Check Auto punch-outs afterwards.</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
             <button type="submit" class="btn btn-primary">Save</button>
         </form>
     </div>

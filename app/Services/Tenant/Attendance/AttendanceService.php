@@ -69,7 +69,10 @@ class AttendanceService extends TenantService
             $details->update([
                 'out_time' => $this->getNow(),
                 'out_ip_data' => count($this->getAttr('ip_data', [])) ? json_encode($this->getAttr('ip_data')) : null,
-            ]);
+            ] + (\App\Support\AutoPunchOut::ready() ? [
+                // A punch out by hand ends any pending automatic punch-out.
+                'first_outside_at' => null,
+            ] : []));
 
             $service->createNote($details, 'out-note');
 

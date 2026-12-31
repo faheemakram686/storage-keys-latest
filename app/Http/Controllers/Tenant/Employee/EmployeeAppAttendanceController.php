@@ -66,6 +66,10 @@ class EmployeeAppAttendanceController extends Controller
                 'timezone' => $zone,
                 'punched_in' => (bool) $open,
                 'punch_in' => $open ? EmployeeAppTime::stamp($open->in_time) : null,
+                // Still punched in from an earlier day: the app can ask for the real punch-out time.
+                'open_punch_from_earlier_day' => $open && Carbon::parse($open->in_time, 'UTC')->timezone($zone)->toDateString() < $today->toDateString()
+                    ? ['id' => $open->id, 'punch_in' => EmployeeAppTime::stamp($open->in_time)]
+                    : null,
                 'punches' => $punches,
             ],
         ]);

@@ -429,71 +429,83 @@ This returns the same PDF as the web panel. Send the Bearer token with it and op
 
 The admin sets the work sites in the web panel (Settings → Work locations): name, latitude, longitude, radius in metres (default 200), grace time in minutes (default 10), auto punch-out on or off, and the departments the site is for. A site with no departments is for everyone who is not in a department with its own site.
 
+The server decides every punch-out. The app only reports. There is no shift-end rule: someone who stays at the site is never punched out, so overtime is safe.
+
 ### 7.1 The rule for the employee: `GET /attendance/work-location`
 
 ```json
 { "status": true, "data": { "enabled": true, "name": "Head Office", "latitude": 25.2048, "longitude": 55.2708, "radius_m": 200, "grace_minutes": 10, "max_accuracy_m": 100 } }
 ```
 
-`data` is `null`, or `enabled` is `false`, when there is no rule for this employee: then the app does nothing.
+`data` is `null`, or `enabled` is `false`, when there is no rule for this employee: then do nothing and register no geofence.
 
-### 7.2 Report the position: `POST /attendance/location-event`
+### 7.2 Report: `POST /attendance/location-event`
 
-Send it while the employee is punched in, about every 5 minutes, and also when the phone reports leaving the site. At most 30 per minute.
+Two kinds of report, both to this endpoint, at most 30 a minute:
+
+**A geofence event** from the phone's operating system (works with the app closed):
 
 ```json
-{ "latitude": 25.2148, "longitude": 55.2708, "accuracy_m": 15, "captured_at": "2026-12-30 14:05:00" }
+{ "event": "exit", "source": "geofence", "latitude": 25.2148, "longitude": 55.2708, "accuracy_m": 20, "captured_at": "2026-12-31 15:47:00" }
 ```
 
-- `captured_at` is the employee's local time, `YYYY-MM-DD HH:mm:ss`, like the rest of the API (send `timeZone`). It may be left out: the server then uses the time it receives the event. A time in the future counts as now.
-- `accuracy_m` is optional. Readings less accurate than 100 m are ignored.
+- `event` is `exit` or `enter`. `latitude`, `longitude` and `accuracy_m` may be left out: the server then trusts `event`.
+- An `exit` whose position is clearly inside the radius (distance + accuracy within the radius, accuracy at most 100 m) is ignored as a wrong exit.
 
-The server decides:
+**A position reading** while the app is open (no `event`):
 
-| `data.reason` | `auto_punched_out` | Meaning |
+```json
+{ "latitude": 25.2148, "longitude": 55.2708, "accuracy_m": 15, "captured_at": "2026-12-31 15:47:00" }
+```
+
+- The server works out inside or outside from the coordinates. Readings less accurate than 100 m are ignored.
+
+For both:
+
+- `captured_at` is the employee's local time, `YYYY-MM-DD HH:mm:ss` (send `timeZone`). Leave it out to mean now. A time in the future counts as now.
+- **Late events are fine:** send the original `captured_at` when retrying. Events up to 48 hours old are accepted; events from before the punch in are ignored.
+- **Repeats are fine:** the same event with the same `captured_at` gets the same answer, even after the punch was closed.
+- If the employee is not punched in, the answer is 200 with `auto_punched_out: false`.
+
+What the server does:
+
+1. **Outside** (an `exit`, or a reading outside): it remembers the time the employee first left, and waits for the grace time.
+2. **Inside** (an `enter`, or a reading inside) after that: the exit is cancelled. A late copy of an exit from before they came back changes nothing.
+3. **Grace time passed** with no way back inside: the punch is closed **at the time the employee first left**. This happens on the next event, or by the server's own job that runs every minute, so it works when the app sends nothing more.
+4. **A punch out by hand** at any time cancels a pending exit.
+
+Answers (`data.reason`):
+
+| `reason` | `auto_punched_out` | Meaning |
 |---|---|---|
 | `no_work_location` | false | No site for this employee, or auto punch-out is off |
 | `not_punched_in` | false | Nothing to close |
-| `low_accuracy` | false | `accuracy_m` above 100, ignored |
-| `before_punch_in` | false | The reading is older than the punch in |
-| `inside` | false | Inside the radius. Also restarts the grace time. `distance_m` is given |
-| `outside_waiting` | false | Outside, but not yet for the whole grace time. Gives `distance_m`, `outside_since` and `punch_out_after` (time objects) |
-| `left_work_location` | **true** | Outside for the whole grace time: the punch is closed |
+| `too_old` | false | `captured_at` more than 48 hours ago |
+| `before_punch_in` | false | The event is older than the punch in |
+| `low_accuracy` | false | A reading less accurate than 100 m, ignored |
+| `exit_inside_radius` | false | An exit whose position is clearly inside, ignored |
+| `inside` | false | Inside, or back inside: any pending exit is cancelled. `distance_m` when a position was sent |
+| `outside_waiting` | false | Outside, waiting for the grace time. `pending_exit: true`, `outside_since` and `punch_out_after` (time objects) |
+| `left_work_location` | **true** | The punch is closed. `punch_in` and `punch_out` (time objects) |
 
-When the punch is closed:
+### 7.3 Safety net: punches left open too long
 
-```json
-{
-  "status": true,
-  "message": "Auto punched out: left work location.",
-  "data": {
-    "auto_punched_out": true,
-    "reason": "left_work_location",
-    "punch_in":  { "date": "2026-12-30", "day": "Wednesday", "time": "09:02", "...": "..." },
-    "punch_out": { "date": "2026-12-30", "day": "Wednesday", "time": "14:05", "...": "..." }
-  }
-}
-```
+Some phones never report (phone off, app force-stopped, battery savers). The admin can turn on "Maximum open hours" (default 16, off until the admin turns it on). Then any punch open longer than that is closed at punch in + those hours, with `reason: "max_open_hours"`. The time is a guess, so a manager should check it.
 
-The rules:
+### 7.4 Showing auto punch-outs
 
-- **Out time** is the time of the **first reading outside** the radius, not the time of the event that closed the punch.
-- **Grace time:** one reading outside never closes a punch. The employee has to be outside for `grace_minutes` in a row. A reading inside starts it again.
-- **No events, no punch-out:** if the phone sends nothing (location off, app killed), the punch stays open.
-- **Manual still works:** the employee can punch out by hand at any time, as before.
-- Only the signed-in employee's own open punch is closed.
-
-### 7.3 Showing auto punch-outs
-
-Each punch in `GET /attendance/today` (`data.punches`) and each swipe in `GET /attendance/calendar` now has:
+Each punch in `GET /attendance/today` (`data.punches`) and each swipe in `GET /attendance/calendar` has:
 
 ```json
-"auto_punched_out": true, "reason": "left_work_location"
+"auto_punched_out": true, "reason": "left_work_location", "needs_review": true
 ```
 
-Both are `false` and `null` for normal punches. Show a label such as "Auto punched out: left work location". In the web panel the punch has the note "Auto punched out: left work location (Head Office)", and its location column shows the site and the distance.
+`reason` is `left_work_location` or `max_open_hours`; all three are `false`/`null` for normal punches. `needs_review` turns `false` when a manager has checked it. Show a label such as "Auto punched out: left work location".
 
-### 7.4 Privacy
+`GET /attendance/today` also has `open_punch_from_earlier_day`: `{ "id": 731, "punch_in": { ...time object... } }` when the employee is still punched in from an earlier day, otherwise `null`. The app can ask "You are still punched in from yesterday" and send them to punch out or add the right time.
 
-Readings are not stored. While the employee is outside, the server keeps only the time of the first reading outside, until they are back inside or the punch is closed (at most a day). When a punch is closed, the position of the reading that closed it is saved with the punch, so managers can see why.
+In the web panel, every auto punch-out has a note ("Auto punched out: left work location (Head Office)"), and they are listed in Settings → Auto punch-outs for a manager to review. The same page warns about punches still open after 12 hours.
 
+### 7.5 Privacy
+
+Readings are not kept. For an open punch the server keeps only the time the employee first left, the last event (to answer repeats) and the last position outside. When the punch is closed automatically, that position is saved with the punch so managers can see why.

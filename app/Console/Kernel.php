@@ -60,6 +60,9 @@ class Kernel extends ConsoleKernel
 
         $schedule->command('queue:work --queue=high,default --tries=2 --stop-when-empty')->everyMinute()->withoutOverlapping();
 
+        // Employee app: punch out employees who left their work location (Settings → Work locations).
+        $schedule->command('attendance:auto-punch-out')->everyMinute()->withoutOverlapping();
+
         // Blog posts scheduled through the MCP schedule_blog tool.
         $schedule->command('mcp:publish-scheduled')->everyMinute()->withoutOverlapping();
 

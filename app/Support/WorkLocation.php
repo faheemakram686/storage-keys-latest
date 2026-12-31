@@ -14,13 +14,11 @@ use Illuminate\Support\Facades\DB;
  * locations). A site applies to the departments chosen for it, or to every
  * department when none is chosen. While an employee is punched in, the app
  * reports the phone's position; once the employee has been outside the
- * radius for the grace time, the open punch is closed at the time of the
- * first reading outside.
+ * radius for the grace time, the open punch is closed at the time they
+ * first left (see AutoPunchOut and EmployeeAppWorkLocationController).
  *
  * Kept as one setting: context "attendance", name "work_locations", value a
- * JSON list of sites. Readings are not stored: only the time of the first
- * reading outside the radius is kept, for the open punch, until the punch is
- * closed or the employee is back inside.
+ * JSON list of sites.
  */
 class WorkLocation
 {
@@ -110,12 +108,6 @@ class WorkLocation
         return 2 * $r * asin(min(1, sqrt($a)));
     }
 
-    /** Cache key for the first reading outside the radius, per open punch. */
-    public static function outsideKey(AttendanceDetails $punch): string
-    {
-        return 'work-location-outside-' . $punch->id;
-    }
-
     /** Whether a punch was closed by the automatic punch-out, and why. */
     public static function autoInfo(?AttendanceDetails $punch): array
     {
@@ -125,6 +117,7 @@ class WorkLocation
         return [
             'auto_punched_out' => $auto,
             'reason' => $auto ? ($data['reason'] ?? self::REASON) : null,
+            'needs_review' => $auto && empty($punch->auto_reviewed_at),
         ];
     }
 
