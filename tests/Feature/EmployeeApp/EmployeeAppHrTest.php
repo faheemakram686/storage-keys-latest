@@ -522,6 +522,29 @@ class EmployeeAppHrTest extends BaseTestCase
     }
 
     /** @test */
+    public function location_events_read_the_time_zone_from_the_x_timezone_header()
+    {
+        $this->headOffice();
+        $this->openPunch($this->employee, Carbon::now('UTC')->subHours(3));
+        Sanctum::actingAs($this->employee);
+
+        // Karachi local time (not the default Dubai), sent with the header only, not in the URL.
+        $local = Carbon::now('Asia/Karachi')->subMinutes(30);
+        $this->withHeaders(['X-Timezone' => 'Asia/Karachi'])
+            ->postJson('/api/attendance/location-event', ['event' => 'exit', 'captured_at' => $local->format('Y-m-d H:i:s')])
+            ->assertOk()
+            ->assertJsonPath('data.auto_punched_out', true)
+            ->assertJsonPath('data.punch_out.timezone', 'Asia/Karachi')
+            ->assertJsonPath('data.punch_out.time', $local->format('H:i'));
+
+        // Stored as the right moment in UTC.
+        $this->assertSame(
+            Carbon::now('UTC')->subMinutes(30)->format('Y-m-d H:i'),
+            substr(DB::table('attendance_details')->whereNotNull('out_time')->latest('id')->value('out_time'), 0, 16)
+        );
+    }
+
+    /** @test */
     public function a_manual_punch_out_ends_a_pending_exit()
     {
         $this->headOffice();

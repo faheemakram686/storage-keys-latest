@@ -462,7 +462,7 @@ Two kinds of report, both to this endpoint, at most 30 a minute:
 
 For both:
 
-- `captured_at` is the employee's local time, `YYYY-MM-DD HH:mm:ss` (send `timeZone`). Leave it out to mean now. A time in the future counts as now.
+- `captured_at` is the employee's local time, `YYYY-MM-DD HH:mm:ss` (send the `X-Timezone` header, or `timeZone` in the URL). Leave it out to mean now. A time in the future counts as now.
 - **Late events are fine:** send the original `captured_at` when retrying. Events up to 48 hours old are accepted; events from before the punch in are ignored.
 - **Repeats are fine:** the same event with the same `captured_at` gets the same answer, even after the punch was closed.
 - If the employee is not punched in, the answer is 200 with `auto_punched_out: false`.
@@ -490,7 +490,7 @@ Answers (`data.reason`):
 
 ### 7.3 Safety net: punches left open too long
 
-Some phones never report (phone off, app force-stopped, battery savers). The admin can turn on "Maximum open hours" (default 16, off until the admin turns it on). Then any punch open longer than that is closed at punch in + those hours, with `reason: "max_open_hours"`. The time is a guess, so a manager should check it.
+Some phones never report (phone off, app force-stopped, battery savers). There is a "Maximum open hours" switch (default 16). **It is off and stays off**: it would also close the punch of someone still at the site. Then any punch open longer than that is closed at punch in + those hours, with `reason: "max_open_hours"`. The time is a guess, so a manager should check it.
 
 ### 7.4 Showing auto punch-outs
 
