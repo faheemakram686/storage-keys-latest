@@ -96,6 +96,11 @@ class EmployeeAppHrTest extends BaseTestCase
         $this->getJson('/api/attendance/today?timeZone=Asia/Dubai')->assertOk()
             ->assertJsonPath('data.punched_in', false)
             ->assertJsonCount(1, 'data.punches');
+
+        // The attendance list shows app punches too, not only manual requests.
+        $list = $this->getJson('/api/getAttendanceRequests')->assertOk()->json('data');
+        $this->assertSame('punch', $list[0]['details'][0]['entry_type'] ?? null);
+        $this->getJson('/api/getAttendanceRequests?requests_only=true')->assertOk()->assertJsonPath('count', 0);
     }
 
     /** @test */

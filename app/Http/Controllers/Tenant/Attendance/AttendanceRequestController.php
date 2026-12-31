@@ -70,31 +70,36 @@ class AttendanceRequestController extends Controller
 
             $userId = (int) auth()->id();
 
+            // By default the list is the employee's whole attendance history: app punches
+            // and manual entries. requests_only=true keeps just the manual requests.
+            $requestsOnly = $request->boolean('requests_only');
+            $manualOnly = fn ($query) => $query->when($requestsOnly, fn ($q) => $q->whereNotNull('added_by'));
+
             $data = Attendance::query()
                 ->with([
                     'user:id,first_name,last_name,status_id',
                     'user.department:id,name',
                     'user.profilePicture',
                     'user.status:id,name,class',
-                    'details' => fn (HasMany $hasMany) => $hasMany
+                    'details' => fn (HasMany $hasMany) => $manualOnly($hasMany
                         ->select('id', 'in_time', 'out_time', 'attendance_id', 'status_id', 'review_by', 'added_by', 'attendance_details_id', 'created_at')
                         ->orderBy('id', 'DESC')
-                        ->whereIn('status_id', $detailStatusIds)
-                        // Manual / attendance-request punches always set added_by.
-                        ->whereNotNull('added_by'),
+                        ->whereIn('status_id', $detailStatusIds)),
                     'details.comments' => fn (MorphMany $many) => $many->orderBy('parent_id', 'DESC')
                         ->select('id', 'commentable_type', 'commentable_id', 'user_id', 'type', 'comment', 'parent_id'),
                     'details.status:id,name,class',
                 ])
                 ->where('user_id', $userId)
-                ->whereHas('details', function (Builder $query) use ($detailStatusIds) {
-                    $query->whereIn('status_id', $detailStatusIds)
-                        ->whereNotNull('added_by');
-                })
+                ->whereHas('details', fn (Builder $query) => $manualOnly($query->whereIn('status_id', $detailStatusIds)))
                 ->latest('in_date')
                 ->latest('id')
                 ->limit(min(100, max(1, (int) $request->query('limit', 50))))
                 ->get();
+
+            // Tell the app which entries were punched in the app and which were added by hand.
+            $data->each(fn ($attendance) => $attendance->details->each(
+                fn ($detail) => $detail->setAttribute('entry_type', $detail->added_by ? 'manual' : 'punch')
+            ));
 
             return response()->json([
                 'status' => true,
