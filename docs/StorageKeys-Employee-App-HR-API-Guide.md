@@ -75,6 +75,14 @@ When the user does not have a permission, the endpoint returns 403, so you can u
 
 The punch-in response contains only `punch_in`.
 
+**Punch in only at the work location (new in 1.4).** Always send the phone's position with `POST /punch-In`: `latitude`, `longitude` and `accuracy_m`. When the employee's site has `punch_in_inside_only: true` (see 7.1) and the employee does not work from home, a punch-in from outside the radius, or with no position, is refused:
+
+```json
+{ "status": false, "reason": "outside_work_location", "message": "You are 1.1 km away from Head Office. You can punch in only at the work location." }
+```
+
+The status is 422. Show `message` as it is. With no position the message asks the employee to turn on location. A reading counts as inside within the radius plus its accuracy (at most 100 m). Punching out is never limited.
+
 ## 3. Attendance
 
 ### 3.1 Today: `GET /attendance/today`
@@ -434,8 +442,10 @@ The server decides every punch-out. The app only reports. There is no shift-end 
 ### 7.1 The rule for the employee: `GET /attendance/work-location`
 
 ```json
-{ "status": true, "data": { "enabled": true, "name": "Head Office", "latitude": 25.2048, "longitude": 55.2708, "radius_m": 200, "grace_minutes": 10, "max_accuracy_m": 100 } }
+{ "status": true, "data": { "enabled": true, "name": "Head Office", "latitude": 25.2048, "longitude": 55.2708, "radius_m": 200, "grace_minutes": 10, "max_accuracy_m": 100, "punch_in_inside_only": true, "work_from_home": false } }
 ```
+
+`punch_in_inside_only`: punching in is allowed only inside the radius. `work_from_home`: this employee may punch in from anywhere. Use them to explain on the Home screen why Punch in is refused, before the employee taps it.
 
 `data` is `null`, or `enabled` is `false`, when there is no rule for this employee: then do nothing and register no geofence.
 

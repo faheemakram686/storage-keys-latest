@@ -8,6 +8,7 @@ use App\Repositories\Core\Status\StatusRepository;
 use App\Models\Tenant\Attendance\AttendanceDetails;
 use App\Services\Tenant\Attendance\AttendanceService;
 use App\Support\EmployeeAppTime;
+use App\Support\WorkLocation;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -26,6 +27,10 @@ class AttendanceController extends Controller
         /** @var User $user */
         $user = auth()->user();
          $status = resolve(StatusRepository::class)->attendanceApprove();
+
+        if ($refusal = WorkLocation::punchInRefusal($user, ...WorkLocation::readingFrom($request))) {
+            return response()->json(['status' => false, 'message' => $refusal], 422);
+        }
 
         DB::transaction(function() use($user, $request, $status) {
             $this->service
@@ -46,6 +51,11 @@ class AttendanceController extends Controller
         try {
             $user = auth()->user();
             $status = resolve(StatusRepository::class)->attendanceApprove();
+
+            // A site with "punch in only inside" on: the app sends latitude, longitude and accuracy_m.
+            if ($refusal = WorkLocation::punchInRefusal($user, ...WorkLocation::readingFrom($request))) {
+                return response()->json(['status' => false, 'message' => $refusal, 'reason' => 'outside_work_location'], 422);
+            }
 
             DB::transaction(function() use($user, $request, $status) {
                 $this->service

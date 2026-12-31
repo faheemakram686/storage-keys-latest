@@ -649,6 +649,60 @@ class EmployeeAppHrTest extends BaseTestCase
         $this->assertSame([$sales], $sites[0]['department_ids']);
         $this->assertTrue($sites[0]['enabled']);
         $this->assertNull(WorkLocation::forEmployee($this->employee)); // the employee is not in Sales
+        $this->assertFalse($sites[0]['punch_in_inside_only']);
+
+        // The switch and the work-from-home list are saved.
+        $this->actingAs($this->admin)->post('/admin/work-locations', ['sites' => [
+            ['id' => 1, 'name' => 'Sales Office', 'latitude' => '25.30', 'longitude' => '55.40', 'enabled' => '1', 'punch_in_inside_only' => '1', 'department_ids' => [$sales]],
+        ], 'work_from_home_user_ids' => [$this->employee->id]])->assertRedirect('/admin/work-locations');
+        $this->assertTrue(WorkLocation::all()[0]['punch_in_inside_only']);
+        $this->assertSame([$this->employee->id], WorkLocation::remoteUserIds());
+    }
+
+    /** @test */
+    public function punching_in_outside_the_site_is_refused_unless_working_from_home()
+    {
+        $today = ['today' => now()->toDateString(), 'note' => 'in'];
+        $outside = ['latitude' => 25.2148, 'longitude' => 55.2708, 'accuracy_m' => 15]; // about 1.1 km away
+        $inside = ['latitude' => 25.2050, 'longitude' => 55.2709, 'accuracy_m' => 15];
+        WorkLocation::save([['name' => 'Head Office', 'latitude' => 25.2048, 'longitude' => 55.2708, 'radius_m' => 200, 'grace_minutes' => 10, 'enabled' => true]]);
+        Sanctum::actingAs($this->employee);
+
+        // The switch is off: punching in works from anywhere, as before.
+        $this->getJson('/api/attendance/work-location')->assertJsonPath('data.punch_in_inside_only', false);
+        $this->postJson('/api/punch-In?timeZone=Asia/Dubai', $today + $outside)->assertOk();
+        $this->postJson('/api/punch-Out?timeZone=Asia/Dubai', ['note' => 'out'])->assertOk();
+        Carbon::setTestNow(Carbon::now()->addMinutes(2));
+
+        WorkLocation::save([['id' => 1, 'name' => 'Head Office', 'latitude' => 25.2048, 'longitude' => 55.2708, 'radius_m' => 200, 'grace_minutes' => 10, 'enabled' => true, 'punch_in_inside_only' => true]]);
+        $this->getJson('/api/attendance/work-location')->assertJsonPath('data.punch_in_inside_only', true)->assertJsonPath('data.work_from_home', false);
+
+        // Outside, or with no location: refused.
+        $this->postJson('/api/punch-In?timeZone=Asia/Dubai', $today + $outside)->assertStatus(422)
+            ->assertJsonPath('reason', 'outside_work_location')
+            ->assertJsonPath('message', 'You are 1.1 km away from Head Office. You can punch in only at the work location.');
+        $this->postJson('/api/punch-In?timeZone=Asia/Dubai', $today)->assertStatus(422)
+            ->assertJsonPath('message', 'Turn on location to punch in. You can punch in only at Head Office.');
+        // A weak fix just past the radius still counts as inside.
+        $this->postJson('/api/punch-In?timeZone=Asia/Dubai', $today + ['latitude' => 25.2068, 'longitude' => 55.2708, 'accuracy_m' => 60])->assertOk();
+        $this->postJson('/api/punch-Out?timeZone=Asia/Dubai', ['note' => 'out'])->assertOk();
+        Carbon::setTestNow(Carbon::now()->addMinutes(2));
+
+        // Inside: allowed.
+        $this->postJson('/api/punch-In?timeZone=Asia/Dubai', $today + $inside)->assertOk();
+        $this->postJson('/api/punch-Out?timeZone=Asia/Dubai', ['note' => 'out'])->assertOk();
+        Carbon::setTestNow(Carbon::now()->addMinutes(2));
+
+        // The web page sends the position in ip_data.coordinate.
+        $this->withoutMiddleware(\App\Http\Middleware\VerifyCsrfToken::class);
+        $this->actingAs($this->employee, 'web')->patchJson('/employees/punch-in', $today + ['ip_data' => ['coordinate' => ['lat' => 25.2148, 'lng' => 55.2708]]])
+            ->assertStatus(422)->assertJsonPath('message', 'You are 1.1 km away from Head Office. You can punch in only at the work location.');
+
+        // On the work-from-home list: allowed from anywhere.
+        WorkLocation::saveRemoteUserIds([$this->employee->id]);
+        Sanctum::actingAs($this->employee);
+        $this->getJson('/api/attendance/work-location')->assertJsonPath('data.work_from_home', true);
+        $this->postJson('/api/punch-In?timeZone=Asia/Dubai', $today + $outside)->assertOk();
     }
 
     /** @test */

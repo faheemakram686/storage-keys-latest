@@ -44,6 +44,9 @@ class EmployeeAppWorkLocationController extends Controller
                 'radius_m' => $site['radius_m'],
                 'grace_minutes' => $site['grace_minutes'],
                 'max_accuracy_m' => WorkLocation::MAX_ACCURACY_M,
+                // Punching in is allowed only inside the radius, unless the employee works from home.
+                'punch_in_inside_only' => $site['punch_in_inside_only'],
+                'work_from_home' => in_array((int) auth()->id(), WorkLocation::remoteUserIds(), true),
             ] : null,
         ]);
     }

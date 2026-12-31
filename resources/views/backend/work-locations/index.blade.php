@@ -3,7 +3,7 @@
 @section('content')
 @php
     // One empty row to add a new site.
-    $rows = array_merge($sites, [['id' => 0, 'name' => '', 'latitude' => '', 'longitude' => '', 'radius_m' => \App\Support\WorkLocation::DEFAULT_RADIUS_M, 'grace_minutes' => \App\Support\WorkLocation::DEFAULT_GRACE_MINUTES, 'enabled' => true, 'department_ids' => []]]);
+    $rows = array_merge($sites, [['id' => 0, 'name' => '', 'latitude' => '', 'longitude' => '', 'radius_m' => \App\Support\WorkLocation::DEFAULT_RADIUS_M, 'grace_minutes' => \App\Support\WorkLocation::DEFAULT_GRACE_MINUTES, 'enabled' => true, 'punch_in_inside_only' => false, 'department_ids' => []]]);
 @endphp
 <div class="components-preview wide-lg mx-auto">
     <div class="nk-block nk-block-lg">
@@ -11,6 +11,7 @@
             <h3 class="nk-block-title page-title">Work locations</h3>
             <div class="nk-block-des text-soft">
                 <p>While an employee is punched in, the employee app reports the phone’s position. When the employee has been outside their site’s radius for the grace time, they are punched out automatically, at the time of the first reading outside. The punch-out is marked “Auto punched out” in Attendance.</p>
+                <p>With “Punch in only inside” on, the employees of that site can punch in only within its radius, in the app and on the web page. Employees on the work-from-home list below can punch in from anywhere.</p>
                 <p class="mb-0">A site applies to the departments chosen for it. A site with no departments applies to everyone else. To find a site’s latitude and longitude, right-click the place in Google Maps and click the numbers.</p>
             </div>
         </div>
@@ -58,11 +59,16 @@
                                     @endforeach
                                 </select>
                             </div>
-                            <div class="col-md-4 d-flex align-items-end" style="gap:16px">
+                            <div class="col-md-4 d-flex flex-wrap align-items-end" style="gap:8px 16px">
                                 <div class="custom-control custom-switch">
                                     <input type="hidden" name="sites[{{ $i }}][enabled]" value="0">
                                     <input type="checkbox" class="custom-control-input" id="site-on-{{ $i }}" name="sites[{{ $i }}][enabled]" value="1" @checked($site['enabled'])>
                                     <label class="custom-control-label" for="site-on-{{ $i }}">Auto punch-out on</label>
+                                </div>
+                                <div class="custom-control custom-switch">
+                                    <input type="hidden" name="sites[{{ $i }}][punch_in_inside_only]" value="0">
+                                    <input type="checkbox" class="custom-control-input" id="site-inside-{{ $i }}" name="sites[{{ $i }}][punch_in_inside_only]" value="1" @checked($site['punch_in_inside_only'])>
+                                    <label class="custom-control-label" for="site-inside-{{ $i }}">Punch in only inside</label>
                                 </div>
                                 @if($site['id'])
                                     <div class="custom-control custom-checkbox">
@@ -75,6 +81,17 @@
                     </div>
                 </div>
             @endforeach
+            <div class="card card-preview mb-3">
+                <div class="card-inner">
+                    <h6 class="title mb-2">Work from home</h6>
+                    <p class="text-soft small">These employees can punch in from anywhere, even when their site allows punching in only inside.</p>
+                    <select name="work_from_home_user_ids[]" class="form-control form-select js-select2" multiple data-search="on" data-placeholder="No one">
+                        @foreach($employees as $employee)
+                            <option value="{{ $employee->id }}" @selected(in_array((int) $employee->id, $remoteUserIds, true))>{{ trim($employee->first_name . ' ' . $employee->last_name) }}</option>
+                        @endforeach
+                    </select>
+                </div>
+            </div>
             <div class="card card-preview mb-3">
                 <div class="card-inner">
                     <h6 class="title mb-2">Safety net: punches left open too long</h6>

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Backend;
 
 use App\Http\Controllers\Controller;
+use App\Models\Core\Auth\User;
 use App\Models\Tenant\Employee\Department;
 use App\Support\WorkLocation;
 use Illuminate\Http\Request;
@@ -19,6 +20,9 @@ class WorkLocationController extends Controller
             'sites' => WorkLocation::all(),
             'maxOpen' => \App\Support\AutoPunchOut::maxOpen(),
             'departments' => Department::query()->orderBy('name')->get(['id', 'name']),
+            'employees' => User::query()->where('status_id', 1)->where('is_in_employee', 1)
+                ->orderBy('first_name')->orderBy('last_name')->get(['id', 'first_name', 'last_name']),
+            'remoteUserIds' => WorkLocation::remoteUserIds(),
         ]);
     }
 
@@ -34,7 +38,11 @@ class WorkLocationController extends Controller
             'sites.*.department_ids' => 'nullable|array',
             'sites.*.department_ids.*' => 'integer|exists:departments,id',
             'max_open_hours' => 'nullable|integer|min:4|max:72',
+            'work_from_home_user_ids' => 'nullable|array',
+            'work_from_home_user_ids.*' => 'integer|exists:users,id',
         ]);
+
+        WorkLocation::saveRemoteUserIds($request->input('work_from_home_user_ids', []));
 
         \App\Support\AutoPunchOut::saveMaxOpen(
             $request->boolean('max_open_enabled'),
@@ -43,7 +51,7 @@ class WorkLocationController extends Controller
 
         $sites = collect($request->input('sites', []))
             ->reject(fn ($site) => !empty($site['remove']) || trim((string) ($site['name'] ?? '')) === '')
-            ->map(fn ($site) => $site + ['enabled' => false])
+            ->map(fn ($site) => $site + ['enabled' => false, 'punch_in_inside_only' => false])
             ->values()
             ->all();
 
