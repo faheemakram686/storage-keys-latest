@@ -146,6 +146,23 @@ class EmployeeAppHrTest extends BaseTestCase
     }
 
     /** @test */
+    public function an_overlapping_entry_names_the_date_and_time_already_taken()
+    {
+        Sanctum::actingAs($this->employee);
+        $date = $this->pastWeekday(3);
+
+        $this->postJson('/api/attendance/manual?timeZone=Asia/Dubai', [
+            'date' => $date, 'in_time' => '09:00', 'out_time' => '18:00', 'note' => 'first',
+        ])->assertOk();
+
+        $when = Carbon::parse($date . ' 09:00', 'Asia/Dubai')->locale('en')->format('D, d M Y') . ', 09:00 AM to 06:00 PM';
+        $this->postJson('/api/attendance/manual?timeZone=Asia/Dubai', [
+            'date' => $date, 'in_time' => '10:00', 'out_time' => '11:00', 'note' => 'second',
+        ])->assertStatus(422)
+            ->assertJsonPath('message', "Attendance already exists on {$when}. Please choose a different time.");
+    }
+
+    /** @test */
     public function the_requests_list_also_shows_cancelled_requests()
     {
         Sanctum::actingAs($this->admin);

@@ -938,6 +938,7 @@ return array_merge([
     'reason_note_for_manual_entry' => 'Reason note for manual entry',
     'you_must_punch_out_message' => 'You must punch out to punch in.',
     'conflict_with_previous_attendances' => 'Attendance already exists for this time. Please choose a different time.',
+    'conflict_with_attendance_at' => 'Attendance already exists on :when. Please choose a different time.',
     'conflict_with_previous_working_shift_time' => 'Conflict with previous working shift times.',
     'punched_in_successfully' => 'Punched in successfully.',
     'punched_out_successfully' => 'Punched out successfully.',

@@ -382,14 +382,40 @@ class AttendanceService extends TenantService
             )->whereIn('status_id', $statuses)
             ->when($changeDetailsId,
                 fn(Builder $builder) => $builder->where('id', '!=', $this->details->id)
-            )->exists();
+            )->orderBy('in_time')->first(['in_time', 'out_time']);
 
-        throw_if(
-            $attendanceDetails,
-            new GeneralException(__t('conflict_with_previous_attendances'))
-        );
+        if ($attendanceDetails) {
+            throw new GeneralException($this->conflictMessage($attendanceDetails));
+        }
 
         return $this;
+    }
+
+    /**
+     * "Attendance already exists on Mon, 28 Dec 2026, 09:00 AM to 06:00 PM. ..."
+     * in the employee's time zone, so they can see which entry is in the way.
+     */
+    private function conflictMessage(AttendanceDetails $existing): string
+    {
+        try {
+            $zone = \App\Support\EmployeeAppTime::zone();
+            $in = \Carbon\Carbon::parse($existing->getRawOriginal('in_time'), 'UTC')->timezone($zone);
+            $rawOut = $existing->getRawOriginal('out_time');
+            $out = $rawOut ? \Carbon\Carbon::parse($rawOut, 'UTC')->timezone($zone) : null;
+
+            $when = $in->locale('en')->format('D, d M Y, h:i A');
+            if (!$out) {
+                $when .= ' (not punched out yet)';
+            } elseif ($out->isSameDay($in)) {
+                $when .= ' to ' . $out->format('h:i A');
+            } else {
+                $when .= ' to ' . $out->locale('en')->format('D, d M Y, h:i A');
+            }
+
+            return __('default.conflict_with_attendance_at', ['when' => $when]);
+        } catch (\Throwable $e) {
+            return __t('conflict_with_previous_attendances');
+        }
     }
 
     public
